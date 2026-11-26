@@ -55,8 +55,13 @@ function MainContent() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const cleanPath = window.location.pathname.replace(/^\/+|\/+$/g, '');
-    if (cleanPath.toLowerCase().startsWith('product/')) {
-      return; // Keep SEO pre-rendered product-specific title
+    const params = new URLSearchParams(window.location.search);
+    const pnParam = params.get('pn') || params.get('search') || params.get('q') || params.get('product');
+    if (cleanPath.toLowerCase().startsWith('product/') || pnParam) {
+      if (pnParam) {
+        document.title = `${pnParam} | Baeksong Eng`;
+      }
+      return; // Keep SEO pre-rendered "{P/N} | Baeksong Eng" title
     }
     const titleMap: Record<string, string> = {
       home: '백송이엔지 | (주)백송이엔지 - 반도체 장비 메탈 부품 정밀가공',

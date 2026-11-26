@@ -236,8 +236,8 @@ function buildProductPage(baseHtml: string, product: SitemapProduct): string {
   const altText = getProductImageAlt(product);
   const maker = product.maker || 'Applied Materials';
   const spec = product.spec || product.categoryName || '반도체 장비 메탈 부품 정밀가공';
-  const title = `${product.pn} ${product.name} | (주)백송이엔지`;
-  const description = `${product.pn} ${product.name} (${maker}) - ${spec}. 반도체 장비 메탈 부품 초정밀 5축 가공 전문기업 (주)백송이엔지.`;
+  const title = `${product.pn} | Baeksong Eng`;
+  const description = `${product.pn} ${product.name} (${maker}) - ${spec}. 반도체 장비 메탈 부품 초정밀 5축 가공 전문기업 (주)백송이엔지 (Baeksong Eng).`;
 
   const productSchema = {
     '@context': 'https://schema.org',

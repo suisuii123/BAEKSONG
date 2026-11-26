@@ -213,7 +213,7 @@ export function generateSitemapXml(): string {
   allProducts.forEach((product) => {
     const productUrl = `${BASE_URL}/product/${product.slug}/`;
     const fullImgUrl = product.imageUrl || `${BASE_URL}/product-images/${product.slug}.jpg`;
-    const imgTitle = getProductImageAlt(product);
+    const imgTitle = `${product.pn} | Baeksong Eng - ${product.name} ${product.maker || ''}`.trim();
 
     xml += `  <url>\n`;
     xml += `    <loc>${productUrl}</loc>\n`;
@@ -223,7 +223,7 @@ export function generateSitemapXml(): string {
     xml += `    <image:image>\n`;
     xml += `      <image:loc>${escapeXml(fullImgUrl)}</image:loc>\n`;
     xml += `      <image:title>${escapeXml(imgTitle)}</image:title>\n`;
-    xml += `      <image:caption>${escapeXml(product.spec || product.name)} - (주)백송이엔지</image:caption>\n`;
+    xml += `      <image:caption>${escapeXml(product.pn)} ${escapeXml(product.name)} - Baeksong Eng ((주)백송이엔지)</image:caption>\n`;
     xml += `    </image:image>\n`;
     xml += `  </url>\n`;
   });

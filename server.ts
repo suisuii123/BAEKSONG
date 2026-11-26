@@ -620,14 +620,14 @@ Return JSON only in this format:
               const canonicalUrl = `https://baeksongeng.com/product/${slug}/`;
               const title = prod.title || prod.name || partNo;
               const maker = prod.maker || '';
-              const img = prod.imageUrl || `https://baeksongeng.com/android-chrome-512x512.png`;
-              const desc = `${partNo} ${title} (${maker}) - 반도체 장비 메탈 부품 초정밀 가공 전문 (주)백송이엔지`;
+              const img = prod.imageUrl || `https://baeksongeng.com/product-images/${slug}.jpg`;
+              const desc = `${partNo} ${title} (${maker}) - 반도체 장비 메탈 부품 초정밀 가공 전문 (주)백송이엔지 (Baeksong Eng)`;
 
-              html = html.replace(/<title>.*?<\/title>/, `<title>${partNo} ${title} | (주)백송이엔지</title>`);
+              html = html.replace(/<title>.*?<\/title>/, `<title>${partNo} | Baeksong Eng</title>`);
               html = html.replace(/<link rel="canonical" href=".*?" \/>/, `<link rel="canonical" href="${canonicalUrl}" />`);
               html = html.replace(/<meta name="description" content=".*?" \/>/, `<meta name="description" content="${desc}" />`);
               html = html.replace(/<meta property="og:url" content=".*?" \/>/, `<meta property="og:url" content="${canonicalUrl}" />`);
-              html = html.replace(/<meta property="og:title" content=".*?" \/>/, `<meta property="og:title" content="${partNo} ${title} | (주)백송이엔지" />`);
+              html = html.replace(/<meta property="og:title" content=".*?" \/>/, `<meta property="og:title" content="${partNo} | Baeksong Eng" />`);
               html = html.replace(/<meta property="og:description" content=".*?" \/>/, `<meta property="og:description" content="${desc}" />`);
               html = html.replace(/<meta property="og:image" content=".*?" \/>/, `<meta property="og:image" content="${img}" />`);
               html = html.replace(/<meta name="twitter:image" content=".*?" \/>/, `<meta name="twitter:image" content="${img}" />`);

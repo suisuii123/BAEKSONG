@@ -207,6 +207,17 @@ export const TechProductsSection: React.FC = () => {
     });
   }, [products, activeCategory, searchQuery, productCategories]);
 
+  // Sync document.title when viewing a single product (/product/{slug}/ or single search match)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (searchQuery.trim() && filteredProducts.length === 1) {
+      const targetPn = filteredProducts[0].pn || filteredProducts[0].pl || searchQuery.trim();
+      document.title = `${targetPn} | Baeksong Eng`;
+    } else if (!searchQuery.trim() && window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase() === 'products') {
+      document.title = '제품소개 | (주)백송이엔지 - TEL, AMAT, LAM 반도체 장비 부품';
+    }
+  }, [searchQuery, filteredProducts]);
+
   const handleClearSearch = () => {
     setSearchQuery('');
     if (typeof window !== 'undefined' && window.history.pushState) {
