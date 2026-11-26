@@ -1,0 +1,141 @@
+/**
+ * ============================================================================
+ * [SEO Watermarked Product Image Generator]
+ * ----------------------------------------------------------------------------
+ * CMS 데이터(data/cms_persistent_data.json)에 등록된 모든 실제 제품 사진을
+ * 자사 도메인 정적 경로(/public/product-images/{slug}.jpg)로 저장하고,
+ * (주)백송이엔지 공식 워터마크(BAEKSONG ENG · PRECISION · QUALITY · TRUST)를
+ * 이미지 자체에 선명하게 합성합니다.
+ *
+ * 효과:
+ * 1. 구글 이미지 검색 결과에 회사 로고(B) 대신 '워터마크가 적용된 실제 제품 사진'이 노출됩니다.
+ * 2. 이미지 파일명이 부품번호(예: 0021-36743.jpg)로 저장되어 부품번호 검색 순위가 상승합니다.
+ * 3. Netlify 자사 도메인(https://baeksongeng.com/product-images/...)에서 직접 제공됩니다.
+ * ============================================================================
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import sharp from 'sharp';
+import { toProductSlug } from '../src/data/products';
+
+const CMS_PATH = path.resolve(process.cwd(), 'data', 'cms_persistent_data.json');
+const OUT_DIR = path.resolve(process.cwd(), 'public', 'product-images');
+
+function buildWatermarkSvg(imgWidth: number, imgHeight: number): Buffer {
+  // Match ProductWatermarkOverlay proportions naturally across any image aspect ratio
+  const minDim = Math.min(imgWidth, imgHeight);
+  const wmWidth = Math.round(Math.max(220, Math.min(imgWidth * 0.62, minDim * 0.85)));
+  const wmHeight = Math.round((wmWidth * 460) / 600);
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wmWidth}" height="${wmHeight}" viewBox="0 0 600 460" fill="none">
+  <g opacity="0.52">
+    <rect x="220" y="30" width="160" height="160" rx="38" fill="#94A3B8" fill-opacity="0.4" stroke="#94A3B8" stroke-width="3.5" stroke-opacity="0.6" />
+    <circle cx="300" cy="110" r="56" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" fill="none" stroke-dasharray="145 35" stroke-dashoffset="18" stroke-opacity="0.95" />
+    <path d="M 264 58 L 278 52 L 274 66 Z" fill="#FFFFFF" fill-opacity="0.95" />
+    <path d="M 336 162 L 322 168 L 326 154 Z" fill="#FFFFFF" fill-opacity="0.95" />
+    <path d="M 284 76 C 284 76 290 76 304 76 C 316 76 323 81 323 89 C 323 96 317 100 309 102 C 319 104 326 109 326 119 C 326 129 316 136 301 136 C 287 136 284 136 284 136 L 284 76 Z M 294 85 L 294 99 L 303 99 C 310 99 313 96 313 92 C 313 88 309 85 303 85 L 294 85 Z M 294 108 L 294 127 L 304 127 C 311 127 315 123 315 117 C 315 112 310 108 303 108 L 294 108 Z" fill="#FFFFFF" fill-opacity="0.98" />
+    <path d="M 276 76 C 280 76 284 73 285 69 L 285 78 Z" fill="#10B981" />
+    <text x="300" y="242" text-anchor="middle" fill="#475569" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="38" font-weight="bold" letter-spacing="6">BAEKSONG ENG</text>
+    <line x1="80" y1="274" x2="175" y2="274" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.85" />
+    <text x="300" y="279" text-anchor="middle" fill="#475569" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="14.5" font-weight="bold" letter-spacing="5">PRECISION · QUALITY · TRUST</text>
+    <line x1="425" y1="274" x2="520" y2="274" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.85" />
+  </g>
+</svg>`;
+
+  return Buffer.from(svg, 'utf-8');
+}
+
+async function main() {
+  if (!fs.existsSync(CMS_PATH)) {
+    console.warn('[Image SEO] cms_persistent_data.json not found, skipping.');
+    return;
+  }
+
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const raw = fs.readFileSync(CMS_PATH, 'utf-8');
+  const cms = JSON.parse(raw);
+  const products: any[] = Array.isArray(cms.products) ? cms.products : [];
+
+  let created = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const item of products) {
+    const partNo = (item.pn || item.pl || item.pnEn || item.pnCn || '').trim();
+    const slug = toProductSlug(partNo);
+    const imgUrl: string = (item.imageUrl || '').trim();
+
+    if (!slug || !imgUrl || !imgUrl.startsWith('http')) {
+      skipped++;
+      continue;
+    }
+
+    const outPath = path.join(OUT_DIR, `${slug}.jpg`);
+
+    // Reuse existing file during fast rebuilds unless --force flag is passed
+    if (fs.existsSync(outPath) && !process.argv.includes('--force')) {
+      const stat = fs.statSync(outPath);
+      if (stat.size > 5000) {
+        skipped++;
+        continue;
+      }
+    }
+
+    try {
+      const res = await fetch(imgUrl);
+      if (!res.ok) {
+        console.warn(`[Image SEO] Failed HTTP ${res.status} for ${slug}`);
+        failed++;
+        continue;
+      }
+      const arrayBuf = await res.arrayBuffer();
+      const inputBuf = Buffer.from(arrayBuf);
+
+      const image = sharp(inputBuf).rotate();
+      const meta = await image.metadata();
+      const width = meta.width || 800;
+      const height = meta.height || 600;
+
+      // Ensure minimum 800px width for crisp Google Images indexing if small, or keep high-res
+      const targetWidth = width < 600 ? 800 : Math.min(width, 1400);
+      const resizedBuf =
+        targetWidth !== width
+          ? await image.resize({ width: targetWidth, withoutEnlargement: false }).toBuffer()
+          : await image.toBuffer();
+
+      const resizedMeta = await sharp(resizedBuf).metadata();
+      const finalW = resizedMeta.width || width;
+      const finalH = resizedMeta.height || height;
+
+      const wmBuffer = buildWatermarkSvg(finalW, finalH);
+
+      await sharp(resizedBuf)
+        .flatten({ background: '#ffffff' })
+        .composite([{ input: wmBuffer, gravity: 'center' }])
+        .jpeg({ quality: 88, mozjpeg: true })
+        .toFile(outPath);
+
+      created++;
+    } catch (err: any) {
+      console.warn(`[Image SEO] Error processing ${slug}:`, err?.message || err);
+      failed++;
+    }
+  }
+
+  // Write manifest of verified pre-watermarked product slugs for frontend ProductCard & SEO scripts
+  const availableSlugs = fs
+    .readdirSync(OUT_DIR)
+    .filter((f) => f.endsWith('.jpg'))
+    .map((f) => f.replace(/\.jpg$/, ''))
+    .sort();
+  const manifestPath = path.resolve(process.cwd(), 'src', 'data', 'watermarkedImages.json');
+  fs.writeFileSync(manifestPath, JSON.stringify(availableSlugs, null, 2), 'utf-8');
+
+  console.log(`[Image SEO] Watermarked product images ready: ${created} generated, ${skipped} cached/skipped, ${failed} failed (manifest: ${availableSlugs.length} items).`);
+}
+
+main().catch((err) => {
+  console.error('[Image SEO] Fatal error:', err);
+  process.exit(1);
+});

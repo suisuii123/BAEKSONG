@@ -50,7 +50,7 @@ export const SEOPreviewModal: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <span className="font-semibold text-slate-800 text-xs">백송이엔지</span>
                 <span className="text-slate-300">·</span>
-                <span className="text-slate-400 text-xs font-mono">https://www.baeksongeng.com</span>
+                <span className="text-slate-400 text-xs font-mono">https://baeksongeng.com</span>
               </div>
             </div>
 

@@ -22,6 +22,9 @@ export const Footer: React.FC = () => {
 
   const handleNavClick = (id: string) => {
     setActiveNav(id);
+    if (typeof window !== 'undefined' && window.history.pushState) {
+      window.history.pushState({}, '', `/${id}/`);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -41,7 +44,6 @@ export const Footer: React.FC = () => {
             </p>
           </div>
 
-          {/* Col 2: Quick Links */}
           {/* Col 2: Quick Links for Search Engine Sitelinks & Visitors */}
           <div className="lg:col-span-2 space-y-3">
             <h4 className="text-sm font-bold text-white uppercase tracking-wider">
@@ -50,11 +52,10 @@ export const Footer: React.FC = () => {
             <ul className="space-y-2 text-xs">
               <li>
                 <a
-                  href="#about"
+                  href="/about/"
                   onClick={(e) => {
                     e.preventDefault();
                     handleNavClick('about');
-                    window.location.hash = '#about';
                   }}
                   className="hover:text-emerald-400 transition-colors inline-block"
                 >
@@ -63,11 +64,10 @@ export const Footer: React.FC = () => {
               </li>
               <li>
                 <a
-                  href="#orgchart"
+                  href="/orgchart/"
                   onClick={(e) => {
                     e.preventDefault();
                     handleNavClick('orgchart');
-                    window.location.hash = '#orgchart';
                   }}
                   className="hover:text-emerald-400 transition-colors inline-block"
                 >
@@ -76,11 +76,10 @@ export const Footer: React.FC = () => {
               </li>
               <li>
                 <a
-                  href="#equipment"
+                  href="/equipment/"
                   onClick={(e) => {
                     e.preventDefault();
                     handleNavClick('equipment');
-                    window.location.hash = '#equipment';
                   }}
                   className="hover:text-emerald-400 transition-colors inline-block"
                 >
@@ -89,11 +88,10 @@ export const Footer: React.FC = () => {
               </li>
               <li>
                 <a
-                  href="#products"
+                  href="/products/"
                   onClick={(e) => {
                     e.preventDefault();
                     handleNavClick('products');
-                    window.location.hash = '#products';
                   }}
                   className="hover:text-emerald-400 transition-colors inline-block"
                 >
@@ -102,11 +100,10 @@ export const Footer: React.FC = () => {
               </li>
               <li>
                 <a
-                  href="#contact"
+                  href="/contact/"
                   onClick={(e) => {
                     e.preventDefault();
                     handleNavClick('contact');
-                    window.location.hash = '#contact';
                   }}
                   className="hover:text-emerald-400 transition-colors inline-block"
                 >

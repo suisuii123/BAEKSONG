@@ -47,9 +47,18 @@ export const Header: React.FC = () => {
 
   const handleNavClick = (id: string, e?: React.MouseEvent) => {
     if (e) e.preventDefault();
-    const targetNav = id === 'home' ? 'about' : id;
+    const isHome = id === 'home';
+    const targetNav = isHome ? 'home' : id;
+    const targetPath = isHome ? '/' : `/${id}/`;
+    if (typeof window !== 'undefined') {
+      if ((window as any).__INITIAL_PN__) {
+        delete (window as any).__INITIAL_PN__;
+      }
+      if (window.history.pushState) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
     setActiveNav(targetNav);
-    window.location.hash = `#${targetNav}`;
     setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -88,7 +97,7 @@ export const Header: React.FC = () => {
                 <a
                   key={item.id}
                   id={`nav-item-${item.id}`}
-                  href={`#${item.id}`}
+                  href={`/${item.id}/`}
                   onClick={(e) => handleNavClick(item.id, e)}
                   className={`px-2.5 lg:px-4 py-1.5 lg:py-2 rounded-full text-xs font-semibold transition-all duration-200 relative whitespace-nowrap inline-block ${
                     isActive
@@ -193,7 +202,7 @@ export const Header: React.FC = () => {
               <a
                 key={item.id}
                 id={`mobile-nav-${item.id}`}
-                href={`#${item.id}`}
+                href={`/${item.id}/`}
                 onClick={(e) => handleNavClick(item.id, e)}
                 className={`flex items-center justify-between p-3.5 rounded-xl text-sm font-semibold transition-all ${
                   activeNav === item.id

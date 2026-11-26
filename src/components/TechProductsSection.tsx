@@ -4,7 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { Layers, Search, X, RotateCcw, Hash } from 'lucide-react';
 import { initialProducts } from '../data/initialData';
 import { ProductCard } from './ProductCard';
-import { getProductImageSrc, getProductImageAlt } from '../data/products';
+import { getProductImageSrc, getProductImageAlt, toProductSlug } from '../data/products';
 
 const defaultFallbackMap: Record<string, string> = {};
 (initialProducts || []).forEach((p) => {
@@ -18,6 +18,14 @@ export const TechProductsSection: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>(() => {
     if (typeof window !== 'undefined') {
+      const initialPn = (window as any).__INITIAL_PN__;
+      if (typeof initialPn === 'string' && initialPn.trim()) {
+        return initialPn.trim();
+      }
+      const pathMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/i);
+      if (pathMatch && pathMatch[1]) {
+        return decodeURIComponent(pathMatch[1]);
+      }
       const params = new URLSearchParams(window.location.search);
       return params.get('pn') || params.get('search') || params.get('q') || params.get('product') || '';
     }
@@ -26,16 +34,36 @@ export const TechProductsSection: React.FC = () => {
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Sync Search Query if URL changes
+  // Sync Search Query if URL changes (pathname /product/{slug}/ or ?pn=...)
   useEffect(() => {
     if (typeof window !== 'undefined') {
+      const pathMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/i);
+      if (pathMatch && pathMatch[1]) {
+        const initialPn = (window as any).__INITIAL_PN__;
+        if (typeof initialPn === 'string' && initialPn.trim()) {
+          if (initialPn.trim() !== searchQuery) {
+            setSearchQuery(initialPn.trim());
+          }
+          delete (window as any).__INITIAL_PN__;
+          return;
+        }
+        const slugFromPath = decodeURIComponent(pathMatch[1]);
+        const matchedProd = products.find(
+          (p) => toProductSlug(p.pn || p.pl || p.title || '') === slugFromPath
+        );
+        const resolvedPn = matchedProd ? (matchedProd.pn || matchedProd.pl || slugFromPath) : slugFromPath;
+        if (resolvedPn && resolvedPn !== searchQuery) {
+          setSearchQuery(resolvedPn);
+        }
+        return;
+      }
       const params = new URLSearchParams(window.location.search);
       const urlPn = params.get('pn') || params.get('search') || params.get('q') || params.get('product');
       if (urlPn && urlPn !== searchQuery) {
         setSearchQuery(urlPn);
       }
     }
-  }, []);
+  }, [products]);
 
   // Dynamic Google & Naver Schema.org Structured Data (JSON-LD) for Products with Image SEO
   useEffect(() => {
@@ -52,11 +80,14 @@ export const TechProductsSection: React.FC = () => {
     const schemaData = {
       '@context': 'https://schema.org',
       '@graph': products.map((p) => {
-        const seoImg = getProductImageSrc({
+        const rawSeoImg = getProductImageSrc({
           pn: p.pn || p.pl,
           pl: p.pl,
           imageUrl: p.imageUrl || defaultFallbackMap[p.id],
         });
+        const seoImg = rawSeoImg.startsWith('http')
+          ? rawSeoImg
+          : `https://baeksongeng.com/${rawSeoImg.replace(/^\//, '')}`;
         const seoAlt = getProductImageAlt({
           pn: p.pn || p.pl,
           pl: p.pl,
@@ -81,11 +112,11 @@ export const TechProductsSection: React.FC = () => {
           manufacturer: {
             '@type': 'Organization',
             name: '(주)백송이엔지 (BAEKSONG ENG)',
-            url: 'https://www.baeksongeng.com',
+            url: 'https://baeksongeng.com/',
           },
           offers: {
             '@type': 'Offer',
-            url: `https://www.baeksongeng.com/?pn=${encodeURIComponent(p.pn || p.pl || p.title)}`,
+            url: `https://baeksongeng.com/product/${toProductSlug(p.pn || p.pl || p.title)}/`,
             priceCurrency: 'KRW',
             availability: 'https://schema.org/InStock',
             itemCondition: 'https://schema.org/NewCondition',
@@ -179,11 +210,17 @@ export const TechProductsSection: React.FC = () => {
   const handleClearSearch = () => {
     setSearchQuery('');
     if (typeof window !== 'undefined' && window.history.pushState) {
+      if ((window as any).__INITIAL_PN__) {
+        delete (window as any).__INITIAL_PN__;
+      }
       const url = new URL(window.location.href);
       url.searchParams.delete('pn');
       url.searchParams.delete('search');
       url.searchParams.delete('q');
       url.searchParams.delete('product');
+      if (url.pathname.startsWith('/product/')) {
+        url.pathname = '/products/';
+      }
       window.history.pushState({}, '', url.toString());
     }
   };
@@ -194,9 +231,9 @@ export const TechProductsSection: React.FC = () => {
   };
 
   const handleCopyProductLink = (pn: string, id: string) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.baeksongeng.com';
-    const targetParam = encodeURIComponent(pn || id);
-    const link = `${origin}/?pn=${targetParam}`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://baeksongeng.com';
+    const slug = toProductSlug(pn || id);
+    const link = slug ? `${origin}/product/${slug}/` : `${origin}/products/`;
 
     if (navigator.clipboard) {
       navigator.clipboard.writeText(link).then(() => {

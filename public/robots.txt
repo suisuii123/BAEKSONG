@@ -2,5 +2,5 @@ User-agent: *
 Allow: /
 
 # Host & Sitemap
-Host: https://www.baeksongeng.com
-Sitemap: https://www.baeksongeng.com/sitemap.xml
+Host: https://baeksongeng.com
+Sitemap: https://baeksongeng.com/sitemap.xml

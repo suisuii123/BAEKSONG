@@ -18,20 +18,58 @@ function MainContent() {
   const { activeNav, setActiveNav } = useCMS();
 
   useEffect(() => {
-    document.title = '백송이엔지 | (주)백송이엔지 - 반도체 장비 메탈 부품 정밀가공';
-
-    // Handle URL Hash navigation for Direct Deep Links and Search Engine Sitelinks
-    const syncNavWithHash = () => {
+    const syncNavWithLocation = () => {
+      const cleanPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (cleanPath.startsWith('product/') || cleanPath === 'products') {
+        setActiveNav('products');
+        return;
+      }
+      if (['about', 'orgchart', 'equipment', 'contact'].includes(cleanPath)) {
+        setActiveNav(cleanPath);
+        return;
+      }
       const hash = window.location.hash.replace('#', '').toLowerCase();
       if (['about', 'orgchart', 'equipment', 'products', 'contact'].includes(hash)) {
         setActiveNav(hash);
+        return;
+      }
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('pn') || params.has('prod') || params.has('search') || params.has('product') || params.has('q')) {
+        setActiveNav('products');
+        return;
+      }
+      if (!cleanPath) {
+        setActiveNav('home');
       }
     };
 
-    syncNavWithHash();
-    window.addEventListener('hashchange', syncNavWithHash);
-    return () => window.removeEventListener('hashchange', syncNavWithHash);
+    syncNavWithLocation();
+    window.addEventListener('hashchange', syncNavWithLocation);
+    window.addEventListener('popstate', syncNavWithLocation);
+    return () => {
+      window.removeEventListener('hashchange', syncNavWithLocation);
+      window.removeEventListener('popstate', syncNavWithLocation);
+    };
   }, [setActiveNav]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const cleanPath = window.location.pathname.replace(/^\/+|\/+$/g, '');
+    if (cleanPath.toLowerCase().startsWith('product/')) {
+      return; // Keep SEO pre-rendered product-specific title
+    }
+    const titleMap: Record<string, string> = {
+      home: '백송이엔지 | (주)백송이엔지 - 반도체 장비 메탈 부품 정밀가공',
+      about: '회사소개 | (주)백송이엔지 - 반도체 장비 메탈 부품 정밀가공',
+      orgchart: '조직도 | (주)백송이엔지 - 반도체 장비 메탈 부품 정밀가공',
+      equipment: '설비현황 | (주)백송이엔지 - 5축 MCT 및 3D CMM 검사 설비',
+      products: '제품소개 | (주)백송이엔지 - TEL, AMAT, LAM 반도체 장비 부품',
+      contact: '찾아오시는 길 및 견적문의 | (주)백송이엔지',
+    };
+    if (titleMap[activeNav]) {
+      document.title = titleMap[activeNav];
+    }
+  }, [activeNav]);
 
   return (
     <main id="main-content" className="pt-20">

@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Product } from '../types';
 import { ProductWatermarkOverlay } from './ProductWatermarkOverlay';
-import { getProductImageSrc, getProductImageAlt } from '../data/products';
+import { getProductImageSrc, getProductImageAlt, isPreWatermarkedImageSrc } from '../data/products';
 import { Link2, Check } from 'lucide-react';
 
 interface ProductCardProps {
@@ -51,6 +51,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const partNumber = pn || product.pn || product.pl || '';
   const makerName = maker || product.maker || '';
+  const [didFallbackToRaw, setDidFallbackToRaw] = useState(false);
+  const showDynamicOverlay = !isPreWatermarkedImageSrc(imgSrc) || didFallbackToRaw;
 
   return (
     <div
@@ -72,7 +74,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
         {/* 
           [구글 이미지 SEO 핵심 img 태그]
-          - src: images/${product.pn}.jpg
+          - src: /product-images/{slug}.jpg (워터마크 합성 완료된 자사 도메인 고화질 이미지)
           - alt: ${product.pn} ${product.name} ${product.maker} ${product.spec} 백송이엔지
         */}
         <img
@@ -83,15 +85,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 relative z-0"
           referrerPolicy="no-referrer"
           onError={(e) => {
-            // 이미지 로드 실패 시, product.imageUrl 또는 대체 이미지로 안전하게 전환
+            // 이미지 로드 실패 시, product.imageUrl로 안전하게 전환하고 실시간 워터마크 오버레이 활성화
             if (product.imageUrl && e.currentTarget.src !== product.imageUrl) {
+              setDidFallbackToRaw(true);
               e.currentTarget.src = product.imageUrl;
             }
           }}
         />
 
-        {/* Official BAEKSONG ENG Watermark Overlay */}
-        <ProductWatermarkOverlay />
+        {/* Official BAEKSONG ENG Watermark Overlay (신규 CMS 업로드 등 비합성 원본 이미지에만 표시) */}
+        {showDynamicOverlay && <ProductWatermarkOverlay />}
       </div>
 
       {/* Card Content - Title, P/N, MAKER */}

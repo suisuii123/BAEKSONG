@@ -462,13 +462,24 @@ export const CMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSeoModalOpen, setIsSeoModalOpen] = useState<boolean>(false);
   const [activeNav, setActiveNav] = useState<string>(() => {
     if (typeof window !== 'undefined') {
+      const initialNav = (window as any).__INITIAL_NAV__;
+      if (typeof initialNav === 'string' && ['about', 'orgchart', 'equipment', 'products', 'contact'].includes(initialNav)) {
+        return initialNav;
+      }
+      const cleanPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (cleanPath.startsWith('product/') || cleanPath === 'products') {
+        return 'products';
+      }
+      if (['about', 'orgchart', 'equipment', 'contact'].includes(cleanPath)) {
+        return cleanPath;
+      }
       const params = new URLSearchParams(window.location.search);
       if (params.has('pn') || params.has('prod') || params.has('search') || params.has('product') || params.has('q')) {
         return 'products';
       }
-      const hash = window.location.hash.toLowerCase();
-      if (hash.includes('products') || hash.includes('product')) {
-        return 'products';
+      const hash = window.location.hash.replace('#', '').toLowerCase();
+      if (['about', 'orgchart', 'equipment', 'products', 'contact'].includes(hash)) {
+        return hash;
       }
     }
     return 'home';

@@ -1,4 +1,7 @@
 import { Product } from '../types';
+import watermarkedSlugsList from './watermarkedImages.json';
+
+const WATERMARKED_SLUGS = new Set<string>(Array.isArray(watermarkedSlugsList) ? watermarkedSlugsList : []);
 
 /**
  * ============================================================================
@@ -135,10 +138,18 @@ export const products: ProductItem[] = [
  */
 export function getProductImageSrc(product: { pn?: string; pl?: string; imageUrl?: string }): string {
   const partNumber = (product.pn || product.pl || '').trim();
+  const slug = toProductSlug(partNumber);
+  if (slug && WATERMARKED_SLUGS.has(slug) && (!product.imageUrl || !product.imageUrl.startsWith('data:'))) {
+    return `/product-images/${slug}.jpg`;
+  }
   if (product.imageUrl && product.imageUrl.trim()) {
     return product.imageUrl;
   }
-  return partNumber ? `images/${partNumber}.jpg` : 'images/default_product.jpg';
+  return partNumber ? `/product-images/${slug || partNumber}.jpg` : '/hero/hero_slide_1.jpg';
+}
+
+export function isPreWatermarkedImageSrc(src: string): boolean {
+  return typeof src === 'string' && src.startsWith('/product-images/');
 }
 
 export function getProductImageAlt(product: {
@@ -162,3 +173,18 @@ export function getProductImageAlt(product: {
 
   return keywords;
 }
+
+/**
+ * [SEO Clean URL Slug 생성 헬퍼]
+ * 부품번호(P/N)를 공백/슬래시 없는 깨끗한 정적 URL 경로로 변환합니다.
+ * 예: "0021-36743" -> "0021-36743"
+ * 예: "715-801021-801 / 715-801021-838" -> "715-801021-801-715-801021-838"
+ */
+export function toProductSlug(pn: string): string {
+  return (pn || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9가-힣-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+

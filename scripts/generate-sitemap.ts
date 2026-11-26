@@ -2,35 +2,114 @@
  * ============================================================================
  * [Sitemap.xml Generator Script]
  * ----------------------------------------------------------------------------
- * CMS 데이터(data/cms_persistent_data.json) 및 products 기본 데이터를 통합하여
+ * CMS 데이터(data/cms_persistent_data.json)의 실제 검증된 제품 목록을 기반으로
  * Google, Naver, Bing 검색엔진 표준 sitemap.xml 파일을
- * /public/sitemap.xml 및 /dist/sitemap.xml 에 자동으로 생성 및 갱신하는 스크립트입니다.
- * 
- * 구글 이미지 검색(Google Image Search) 전용 확장 규격(<image:image>)을
- * 모든 제품(40+개 품목, 예: 0021-36743)에 완벽하게 자동 연결합니다.
+ * /public/sitemap.xml 및 /dist/sitemap.xml 에 자동 생성 및 갱신합니다.
+ *
+ * [SEO 핵심 원칙]
+ * 1. Netlify 실제 대표 도메인(https://baeksongeng.com)으로 완전 통일합니다.
+ * 2. 워터마크가 합성된 자사 도메인 제품 이미지(https://baeksongeng.com/product-images/{slug}.jpg)를
+ *    sitemap <image:loc> 및 개별 상품 페이지에 연결하여 구글 이미지 검색에 제품 사진이 뜨도록 합니다.
+ * 3. 홈페이지 루트(index.html)에는 숨겨진 sr-only 제품 이미지 덤프를 넣지 않고
+ *    개별 상품 상세 페이지(/product/{slug}/)로 깔끔한 링크만 제공하여
+ *    구글이 제품 번호 검색 시 홈(로고)이 아닌 개별 상품 페이지와 제품 사진을 노출하도록 합니다.
  * ============================================================================
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { products, getProductImageSrc, getProductImageAlt, ProductItem } from '../src/data/products';
+import { products, getProductImageSrc, getProductImageAlt, toProductSlug } from '../src/data/products';
 
-const BASE_URL = 'https://www.baeksongeng.com';
+export const BASE_URL = 'https://baeksongeng.com';
 const TODAY = new Date().toISOString().split('T')[0];
 
-interface SitemapProduct {
+export interface SitemapProduct {
   pn: string;
+  slug: string;
   name: string;
   maker?: string;
   spec?: string;
+  categoryName?: string;
   imageUrl?: string;
 }
 
-function getAllProducts(): SitemapProduct[] {
-  const list: SitemapProduct[] = [];
-  const seen = new Set<string>();
+export interface SectionSeoMeta {
+  nav: string;
+  path: string;
+  title: string;
+  heading: string;
+  description: string;
+  priority: string;
+  changefreq: string;
+}
 
-  // 1. CMS 영구 데이터 파일에서 전체 최신 제품 로드
+export const SECTIONS_META: SectionSeoMeta[] = [
+  {
+    nav: 'about',
+    path: '/about/',
+    title: '회사소개 | (주)백송이엔지 - 반도체 장비 메탈 부품 정밀가공',
+    heading: '(주)백송이엔지 회사소개',
+    description: '(주)백송이엔지 기업 개요, 경영 이념, 회사 연혁 및 반도체 장비 메탈 부품 초정밀 5축 가공 사업 소개.',
+    priority: '0.9',
+    changefreq: 'weekly',
+  },
+  {
+    nav: 'orgchart',
+    path: '/orgchart/',
+    title: '조직도 | (주)백송이엔지 - 반도체 장비 메탈 부품 정밀가공',
+    heading: '(주)백송이엔지 조직도',
+    description: '(주)백송이엔지 경영관리부, 생산부, 품질관리부, 기술연구소 체계적 전담 조직 구성 안내.',
+    priority: '0.8',
+    changefreq: 'monthly',
+  },
+  {
+    nav: 'equipment',
+    path: '/equipment/',
+    title: '설비현황 | (주)백송이엔지 - 5축 MCT 및 3D CMM 검사 설비',
+    heading: '(주)백송이엔지 가공 및 검사 설비현황',
+    description: 'DN Solutions 5축 및 수직형 머시닝센터(VM 960L, MYNX 7500/6500, DNM 5700) 및 3D CMM 정밀 측정 장비 현황.',
+    priority: '0.8',
+    changefreq: 'monthly',
+  },
+  {
+    nav: 'products',
+    path: '/products/',
+    title: '제품소개 | (주)백송이엔지 - TEL, AMAT, LAM 반도체 장비 부품',
+    heading: '(주)백송이엔지 반도체 장비 정밀가공 제품 카탈로그',
+    description: 'Tokyo Electron(TEL), Applied Materials(AMAT), Lam Research 200mm/300mm Chamber, Liner, Plate, Electrode 초정밀 메탈 부품 카탈로그.',
+    priority: '0.9',
+    changefreq: 'daily',
+  },
+  {
+    nav: 'contact',
+    path: '/contact/',
+    title: '찾아오시는 길 및 견적문의 | (주)백송이엔지',
+    heading: '(주)백송이엔지 찾아오시는 길 및 가공 견적 상담',
+    description: '인천 남동국가산업단지 (주)백송이엔지 제1·2공장 위치 안내, 전화/팩스/이메일 및 CAD 도면 견적 문의.',
+    priority: '0.8',
+    changefreq: 'monthly',
+  },
+];
+
+function resolveLocalOrRemoteImage(slug: string, rawImgSrc: string): string {
+  const localWatermarked = path.resolve(process.cwd(), 'public', 'product-images', `${slug}.jpg`);
+  if (slug && fs.existsSync(localWatermarked)) {
+    return `${BASE_URL}/product-images/${slug}.jpg`;
+  }
+  if (!rawImgSrc || !rawImgSrc.trim()) return '';
+  if (rawImgSrc.startsWith('http://') || rawImgSrc.startsWith('https://')) {
+    return rawImgSrc;
+  }
+  const cleanRel = rawImgSrc.replace(/^\//, '');
+  const publicFile = path.resolve(process.cwd(), 'public', cleanRel);
+  return fs.existsSync(publicFile) ? `${BASE_URL}/${cleanRel}` : '';
+}
+
+export function getAllProducts(): SitemapProduct[] {
+  const list: SitemapProduct[] = [];
+  const seenSlugs = new Set<string>();
+
+  // 1. CMS 영구 데이터 파일에서 실제 등록된 최신 제품 로드
   try {
     const cmsPath = path.resolve(process.cwd(), 'data', 'cms_persistent_data.json');
     if (fs.existsSync(cmsPath)) {
@@ -39,14 +118,18 @@ function getAllProducts(): SitemapProduct[] {
       if (Array.isArray(parsed.products)) {
         for (const item of parsed.products) {
           const partNo = (item.pn || item.pl || item.pnEn || item.pnCn || '').trim();
-          if (partNo && !seen.has(partNo)) {
-            seen.add(partNo);
+          const slug = toProductSlug(partNo);
+          const resolvedImg = resolveLocalOrRemoteImage(slug, item.imageUrl || '');
+          if (partNo && slug && !seenSlugs.has(slug) && resolvedImg) {
+            seenSlugs.add(slug);
             list.push({
               pn: partNo,
+              slug,
               name: item.title || item.titleEn || item.name || partNo,
               maker: item.maker || item.makerEn || 'Applied Materials',
               spec: item.spec || item.description || item.categoryName || '반도체 장비 메탈 정밀가공 부품',
-              imageUrl: item.imageUrl || '',
+              categoryName: item.categoryName || '',
+              imageUrl: resolvedImg,
             });
           }
         }
@@ -56,27 +139,55 @@ function getAllProducts(): SitemapProduct[] {
     console.warn('[SEO] Failed to parse CMS persistent data:', err);
   }
 
-  // 2. static products 데이터와 병합
+  // 2. static products 데이터 중 실제 이미지 파일이 존재하는 항목만 보조 병합
   for (const item of products) {
     const partNo = (item.pn || '').trim();
-    if (partNo && !seen.has(partNo)) {
-      seen.add(partNo);
-      list.push(item);
+    const slug = toProductSlug(partNo);
+    const resolvedImg = resolveLocalOrRemoteImage(slug, getProductImageSrc(item));
+    if (partNo && slug && !seenSlugs.has(slug) && resolvedImg) {
+      seenSlugs.add(slug);
+      list.push({
+        pn: partNo,
+        slug,
+        name: item.name,
+        maker: item.maker,
+        spec: item.spec,
+        categoryName: item.categoryName,
+        imageUrl: resolvedImg,
+      });
     }
   }
 
   return list;
 }
 
+export function escapeXml(unsafe: string): string {
+  return (unsafe || '').replace(/[<>&'"]/g, (c) => {
+    switch (c) {
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '&':
+        return '&amp;';
+      case '\'':
+        return '&apos;';
+      case '"':
+        return '&quot;';
+      default:
+        return c;
+    }
+  });
+}
+
 export function generateSitemapXml(): string {
   const allProducts = getAllProducts();
 
-  // XML 헤더 및 네임스페이스 정의 (기본 sitemap 0.9 + 구글 이미지 확장 네임스페이스)
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
   xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n`;
   xml += `        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n\n`;
 
-  // 1. 홈페이지 기본 메인 URL
+  // 1. 홈페이지 대표 메인 URL
   xml += `  <!-- Main Website Entry -->\n`;
   xml += `  <url>\n`;
   xml += `    <loc>${BASE_URL}/</loc>\n`;
@@ -85,17 +196,9 @@ export function generateSitemapXml(): string {
   xml += `    <priority>1.0</priority>\n`;
   xml += `  </url>\n\n`;
 
-  // 2. 주요 섹션 바로가기 URL (Sitelinks 대응: 회사소개, 조직도, 설비현황, 제품, 찾아오시는길)
-  const sections = [
-    { path: '/#about', priority: '0.9', changefreq: 'weekly' },
-    { path: '/#orgchart', priority: '0.8', changefreq: 'monthly' },
-    { path: '/#equipment', priority: '0.8', changefreq: 'monthly' },
-    { path: '/#products', priority: '0.9', changefreq: 'daily' },
-    { path: '/#contact', priority: '0.8', changefreq: 'monthly' },
-  ];
-
-  xml += `  <!-- Main Sections -->\n`;
-  sections.forEach((sec) => {
+  // 2. 주요 메뉴 정적 페이지 URL
+  xml += `  <!-- Main Section Pages -->\n`;
+  SECTIONS_META.forEach((sec) => {
     xml += `  <url>\n`;
     xml += `    <loc>${BASE_URL}${sec.path}</loc>\n`;
     xml += `    <lastmod>${TODAY}</lastmod>\n`;
@@ -105,15 +208,11 @@ export function generateSitemapXml(): string {
   });
   xml += `\n`;
 
-  // 3. 전체 제품 기반 상세 URL (?pn=부품번호) 및 구글 이미지 SEO URL 자동 생성
-  xml += `  <!-- Products Dynamic URLs (${allProducts.length} items) -->\n`;
+  // 3. 실제 이미지가 검증된 전체 제품 개별 정적 페이지 URL (/product/{slug}/) 및 워터마크 합성 제품 이미지
+  xml += `  <!-- Verified Product Pages (${allProducts.length} items) -->\n`;
   allProducts.forEach((product) => {
-    const pnEncoded = encodeURIComponent(product.pn);
-    const productUrl = `${BASE_URL}/?pn=${pnEncoded}`;
-    const rawImgSrc = getProductImageSrc(product);
-    const fullImgUrl = rawImgSrc.startsWith('http')
-      ? rawImgSrc
-      : `${BASE_URL}/${rawImgSrc.replace(/^\//, '')}`;
+    const productUrl = `${BASE_URL}/product/${product.slug}/`;
+    const fullImgUrl = product.imageUrl || `${BASE_URL}/product-images/${product.slug}.jpg`;
     const imgTitle = getProductImageAlt(product);
 
     xml += `  <url>\n`;
@@ -133,26 +232,6 @@ export function generateSitemapXml(): string {
   return xml;
 }
 
-function escapeXml(unsafe: string): string {
-  return unsafe.replace(/[<>&'"]/g, (c) => {
-    switch (c) {
-      case '<':
-        return '&lt;';
-      case '>':
-        return '&gt;';
-      case '&':
-        return '&amp;';
-      case '\'':
-        return '&apos;';
-      case '"':
-        return '&quot;';
-      default:
-        return c;
-    }
-  });
-}
-
-// sitemap 파일 생성 및 저장 함수
 export function updateSitemapFiles(): string {
   const allProducts = getAllProducts();
   const sitemapContent = generateSitemapXml();
@@ -173,7 +252,6 @@ export function updateSitemapFiles(): string {
     console.warn('[SEO] Failed to update dist/sitemap.xml:', e);
   }
 
-  // index.html 크롤러 전용 마크업 및 Schema.org 제품 구조화 데이터 자동 동기화
   try {
     syncIndexHtmlWithProducts(allProducts);
   } catch (e) {
@@ -184,81 +262,39 @@ export function updateSitemapFiles(): string {
 }
 
 export function syncIndexHtmlWithProducts(productsList: SitemapProduct[]): void {
-  const schemaProducts = {
-    "@context": "https://schema.org",
-    "@type": "ItemList",
-    "@id": "https://www.baeksongeng.com/#products-catalog",
-    "name": "백송이엔지 반도체 장비 메탈 부품 정밀가공 품목",
-    "description": "Tokyo Electron(TEL), Applied Materials(AMAT), LAM Research 반도체 장비 200mm/300mm 메탈 부품 초정밀 가공 카탈로그",
-    "numberOfItems": productsList.length,
-    "itemListElement": productsList.map((product, idx) => {
-      const pn = product.pn;
-      const rawImgSrc = getProductImageSrc(product);
-      const fullImgUrl = rawImgSrc.startsWith('http')
-        ? rawImgSrc
-        : `${BASE_URL}/${rawImgSrc.replace(/^\//, '')}`;
-      return {
-        "@type": "Product",
-        "position": idx + 1,
-        "name": `${pn} ${product.name}`,
-        "image": fullImgUrl,
-        "description": `${pn} ${product.name} (${product.maker || 'Applied Materials'}) - ${product.spec || '반도체 장비 메탈 부품 정밀가공 (주)백송이엔지'}`,
-        "sku": pn,
-        "mpn": pn,
-        "brand": {
-          "@type": "Brand",
-          "name": product.maker || "Applied Materials"
-        },
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "KRW",
-          "availability": "https://schema.org/InStock",
-          "url": `${BASE_URL}/?pn=${encodeURIComponent(pn)}`
-        }
-      };
-    })
-  };
-
-  const schemaJsonLd = `<!-- START_SCHEMA_PRODUCT_JSONLD -->
+  // 홈페이지(/)에는 개별 상품 덤프(sr-only 이미지/제품 스키마)를 넣지 않아
+  // 구글이 부품번호 검색 시 홈페이지 로고 대신 개별 상품 페이지(/product/{slug}/)와 제품 사진을 연결하도록 합니다.
+  const homeCatalogPointerJsonLd = `<!-- START_SCHEMA_PRODUCT_JSONLD -->
     <script type="application/ld+json" id="schema-products-catalog">
-${JSON.stringify(schemaProducts, null, 2)}
+${JSON.stringify(
+  {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "@id": `${BASE_URL}/products/#webpage`,
+    "url": `${BASE_URL}/products/`,
+    "name": "백송이엔지 반도체 장비 메탈 부품 정밀가공 카탈로그",
+    "description": "Tokyo Electron(TEL), Applied Materials(AMAT), LAM Research 반도체 장비 200mm/300mm 메탈 부품 초정밀 가공 카탈로그",
+    "isPartOf": { "@id": `${BASE_URL}/#website` }
+  },
+  null,
+  2
+)}
     </script>
     <!-- END_SCHEMA_PRODUCT_JSONLD -->`;
 
-  const crawlerArticles = productsList.map((product) => {
-    const pn = product.pn;
-    const rawImgSrc = getProductImageSrc(product);
-    const fullImgUrl = rawImgSrc.startsWith('http')
-      ? rawImgSrc
-      : `${BASE_URL}/${rawImgSrc.replace(/^\//, '')}`;
-    const altText = getProductImageAlt(product);
-    return `        <article class="product-seo-item">
-          <h3>${escapeXml(pn)} - ${escapeXml(product.name)} (${escapeXml(product.maker || '')})</h3>
-          <img src="${escapeXml(fullImgUrl)}" alt="${escapeXml(altText)}" width="600" height="400" loading="eager" />
-          <p><strong>부품번호(P/N):</strong> ${escapeXml(pn)}</p>
-          <p><strong>설비/제조사:</strong> ${escapeXml(product.maker || '')}</p>
-          <p><strong>규격 및 특징:</strong> ${escapeXml(product.spec || product.name)}</p>
-          <a href="https://www.baeksongeng.com/?pn=${encodeURIComponent(pn)}">상세 사양 및 가공 견적 문의</a>
-        </article>`;
-  }).join('\n');
+  const productLinksHtml = productsList
+    .map(
+      (product) =>
+        `        <li><a href="${BASE_URL}/product/${product.slug}/">${escapeXml(product.pn)} ${escapeXml(product.name)} (${escapeXml(product.maker || '')})</a></li>`
+    )
+    .join('\n');
 
-  const crawlerHtml = `<!-- START_SEO_PRODUCT_CRAWLER_CATALOG -->
-    <noscript>
-      <section aria-label="반도체 장비 메탈 부품 정밀가공 제품 목록 (P/N 카탈로그)">
-        <h2>(주)백송이엔지 반도체 장비 정밀가공 부품 카탈로그</h2>
-        <p>TEL, AMAT, LAM 200mm/300mm 챔버 바디, 라이너, 플레이트, 디퓨저 등 핵심 메탈 부품 초정밀 5축 가공</p>
-        <div class="product-crawler-list">
-${crawlerArticles}
-        </div>
-      </section>
-    </noscript>
-    <section class="sr-only" aria-label="반도체 장비 메탈 부품 정밀가공 제품 목록 (P/N 카탈로그)">
-      <h2>(주)백송이엔지 반도체 장비 정밀가공 부품 카탈로그</h2>
-      <div class="product-crawler-list">
-${crawlerArticles}
-      </div>
-    </section>
+  const crawlerLinksNav = `<!-- START_SEO_PRODUCT_CRAWLER_CATALOG -->
+    <nav class="sr-only" aria-label="반도체 장비 정밀가공 부품 상세 페이지 목록">
+      <ul>
+${productLinksHtml}
+      </ul>
+    </nav>
     <!-- END_SEO_PRODUCT_CRAWLER_CATALOG -->`;
 
   const targetFiles = [
@@ -270,28 +306,28 @@ ${crawlerArticles}
     if (!fs.existsSync(filePath)) continue;
     let html = fs.readFileSync(filePath, 'utf-8');
 
-    // 1. Schema.org JSON-LD 주입 또는 교체
     if (html.includes('<!-- START_SCHEMA_PRODUCT_JSONLD -->')) {
-      html = html.replace(/<!-- START_SCHEMA_PRODUCT_JSONLD -->[\s\S]*?<!-- END_SCHEMA_PRODUCT_JSONLD -->/, schemaJsonLd);
+      html = html.replace(/<!-- START_SCHEMA_PRODUCT_JSONLD -->[\s\S]*?<!-- END_SCHEMA_PRODUCT_JSONLD -->/, homeCatalogPointerJsonLd);
     } else {
-      html = html.replace('</head>', `  ${schemaJsonLd}\n  </head>`);
+      html = html.replace('</head>', `  ${homeCatalogPointerJsonLd}\n  </head>`);
     }
 
-    // 2. 크롤러용 Fallback HTML 마크업 주입 또는 교체
     if (html.includes('<!-- START_SEO_PRODUCT_CRAWLER_CATALOG -->')) {
-      html = html.replace(/<!-- START_SEO_PRODUCT_CRAWLER_CATALOG -->[\s\S]*?<!-- END_SEO_PRODUCT_CRAWLER_CATALOG -->/, crawlerHtml);
+      html = html.replace(/<!-- START_SEO_PRODUCT_CRAWLER_CATALOG -->[\s\S]*?<!-- END_SEO_PRODUCT_CRAWLER_CATALOG -->/, crawlerLinksNav);
     } else {
-      html = html.replace('</nav>', `</nav>\n    ${crawlerHtml}`);
+      html = html.replace('</nav>', `</nav>\n    ${crawlerLinksNav}`);
     }
 
     fs.writeFileSync(filePath, html, 'utf-8');
   }
 }
 
-// 직접 스크립트 실행 시 파일 생성
-function run() {
-  updateSitemapFiles();
-  console.log(`[SEO] sitemap.xml and index.html crawler catalog updated successfully.`);
-}
+const isDirectRun =
+  typeof process !== 'undefined' &&
+  process.argv[1] &&
+  process.argv[1].endsWith('generate-sitemap.ts');
 
-run();
+if (isDirectRun) {
+  updateSitemapFiles();
+  console.log(`[SEO] sitemap.xml and index.html links updated successfully (${getAllProducts().length} verified products).`);
+}
