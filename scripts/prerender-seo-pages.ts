@@ -131,24 +131,11 @@ function buildSectionPage(
       description: sec.description,
       numberOfItems: productsList.length,
       itemListElement: productsList.map((product, idx) => ({
-        '@type': 'Product',
+        '@type': 'ListItem',
         position: idx + 1,
         name: `${product.pn} ${product.name}`,
+        url: `${BASE_URL}/product/${product.slug}/`,
         image: product.imageUrl || `${BASE_URL}/product-images/${product.slug}.jpg`,
-        description: `${product.pn} ${product.name} (${product.maker || 'Applied Materials'}) - ${product.spec || '반도체 장비 메탈 부품 정밀가공 (주)백송이엔지'}`,
-        sku: product.pn,
-        mpn: product.pn,
-        brand: {
-          '@type': 'Brand',
-          name: product.maker || 'Applied Materials',
-        },
-        offers: {
-          '@type': 'Offer',
-          price: '0',
-          priceCurrency: 'KRW',
-          availability: 'https://schema.org/InStock',
-          url: `${BASE_URL}/product/${product.slug}/`,
-        },
       })),
     };
 
@@ -243,28 +230,29 @@ function buildProductPage(baseHtml: string, product: SitemapProduct): string {
     '@context': 'https://schema.org',
     '@graph': [
       {
-        '@type': 'Product',
-        name: `${product.pn} ${product.name}`,
-        image: [fullImgUrl],
+        '@type': 'ItemPage',
+        '@id': `${canonicalUrl}#webpage`,
+        url: canonicalUrl,
+        name: title,
         description,
-        sku: product.pn,
-        mpn: product.pn,
-        brand: {
-          '@type': 'Brand',
-          name: maker,
+        inLanguage: 'ko-KR',
+        isPartOf: { '@id': `${BASE_URL}/#website` },
+        primaryImageOfPage: {
+          '@type': 'ImageObject',
+          '@id': `${canonicalUrl}#primaryimage`,
+          url: fullImgUrl,
+          contentUrl: fullImgUrl,
+          caption: `${product.pn} ${product.name} (${maker}) - Baeksong Eng`,
+          representativeOfPage: true,
         },
-        manufacturer: {
-          '@type': 'Organization',
-          name: '(주)백송이엔지',
-          url: `${BASE_URL}/`,
-        },
-        offers: {
-          '@type': 'Offer',
+        mainEntity: {
+          '@type': 'Thing',
+          name: `${product.pn} ${product.name}`,
+          alternateName: product.pn,
+          identifier: product.pn,
+          image: fullImgUrl,
+          description,
           url: canonicalUrl,
-          priceCurrency: 'KRW',
-          price: '0',
-          availability: 'https://schema.org/InStock',
-          itemCondition: 'https://schema.org/NewCondition',
         },
       },
       {
@@ -306,15 +294,15 @@ ${JSON.stringify(productSchema, null, 2)}
           <a href="${BASE_URL}/products/" style="color:#047857;text-decoration:none;">주요 가공 제품 카탈로그</a> &gt;
           <span>${escapeXml(product.pn)}</span>
         </nav>
-        <article itemscope itemtype="https://schema.org/Product" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:24px;padding:24px;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
+        <article style="background:#ffffff;border:1px solid #e2e8f0;border-radius:24px;padding:24px;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
           <figure style="margin:0 0 24px;text-align:center;">
-            <img src="${escapeXml(fullImgUrl)}" alt="${escapeXml(altText)}" title="${escapeXml(altText)}" itemprop="image" width="800" height="533" loading="eager" style="display:block;width:100%;max-width:640px;height:auto;margin:0 auto;border-radius:12px;" />
+            <img src="${escapeXml(fullImgUrl)}" alt="${escapeXml(altText)}" title="${escapeXml(altText)}" width="800" height="533" loading="eager" style="display:block;width:100%;max-width:640px;height:auto;margin:0 auto;border-radius:12px;" />
             <figcaption style="margin-top:8px;font-size:12px;color:#64748b;">${escapeXml(product.pn)} ${escapeXml(product.name)} (${escapeXml(maker)}) - (주)백송이엔지</figcaption>
           </figure>
-          <h1 itemprop="name" style="font-size:24px;font-weight:800;margin:0 0 12px;color:#0f172a;">${escapeXml(product.pn)} ${escapeXml(product.name)}</h1>
-          <p style="margin:6px 0;font-size:15px;"><strong>부품번호(P/N):</strong> <span itemprop="mpn" style="font-family:monospace;color:#047857;font-weight:700;">${escapeXml(product.pn)}</span></p>
+          <h1 style="font-size:24px;font-weight:800;margin:0 0 12px;color:#0f172a;">${escapeXml(product.pn)} ${escapeXml(product.name)}</h1>
+          <p style="margin:6px 0;font-size:15px;"><strong>부품번호(P/N):</strong> <span style="font-family:monospace;color:#047857;font-weight:700;">${escapeXml(product.pn)}</span></p>
           <p style="margin:6px 0;font-size:15px;"><strong>설비/제조사(MAKER):</strong> ${escapeXml(maker)}</p>
-          <p itemprop="description" style="margin:6px 0;font-size:14px;color:#475569;"><strong>규격 및 특징:</strong> ${escapeXml(spec)}</p>
+          <p style="margin:6px 0;font-size:14px;color:#475569;"><strong>규격 및 특징:</strong> ${escapeXml(spec)}</p>
           <p style="margin:16px 0 0;font-size:13px;color:#64748b;">반도체 장비 메탈 부품 초정밀 5축 가공 전문 (주)백송이엔지 | 견적문의 032-816-3690</p>
         </article>
       </main>`;

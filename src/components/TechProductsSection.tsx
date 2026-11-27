@@ -79,9 +79,15 @@ export const TechProductsSection: React.FC = () => {
 
     const schemaData = {
       '@context': 'https://schema.org',
-      '@graph': products.map((p) => {
+      '@type': 'ItemList',
+      '@id': 'https://baeksongeng.com/products/#catalog',
+      name: '백송이엔지 반도체 장비 메탈 부품 정밀가공 카탈로그',
+      numberOfItems: products.length,
+      itemListElement: products.map((p, idx) => {
+        const partNo = p.pn || p.pl || p.id;
+        const slug = toProductSlug(partNo || p.title);
         const rawSeoImg = getProductImageSrc({
-          pn: p.pn || p.pl,
+          pn: partNo,
           pl: p.pl,
           imageUrl: p.imageUrl || defaultFallbackMap[p.id],
         });
@@ -89,7 +95,7 @@ export const TechProductsSection: React.FC = () => {
           ? rawSeoImg
           : `https://baeksongeng.com/${rawSeoImg.replace(/^\//, '')}`;
         const seoAlt = getProductImageAlt({
-          pn: p.pn || p.pl,
+          pn: partNo,
           pl: p.pl,
           name: p.title,
           title: p.title,
@@ -98,29 +104,12 @@ export const TechProductsSection: React.FC = () => {
         });
 
         return {
-          '@type': 'Product',
-          name: p.title,
-          alternateName: [p.titleEn, p.titleCn].filter(Boolean),
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: `${partNo} ${p.title}`,
+          url: `https://baeksongeng.com/product/${slug}/`,
           image: seoImg,
           description: seoAlt,
-          sku: p.pn || p.pl || p.id,
-          mpn: p.pn || p.pl || p.id,
-          brand: {
-            '@type': 'Brand',
-            name: p.maker || '(주)백송이엔지',
-          },
-          manufacturer: {
-            '@type': 'Organization',
-            name: '(주)백송이엔지 (BAEKSONG ENG)',
-            url: 'https://baeksongeng.com/',
-          },
-          offers: {
-            '@type': 'Offer',
-            url: `https://baeksongeng.com/product/${toProductSlug(p.pn || p.pl || p.title)}/`,
-            priceCurrency: 'KRW',
-            availability: 'https://schema.org/InStock',
-            itemCondition: 'https://schema.org/NewCondition',
-          },
         };
       }),
     };

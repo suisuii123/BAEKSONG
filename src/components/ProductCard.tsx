@@ -20,7 +20,7 @@ interface ProductCardProps {
  * 1. <img> src: `images/${product.pn}.jpg` (또는 등록된 imageUrl) 자동 연결 및 실패 시 폴백
  * 2. <img> alt: `${product.pn} ${product.name} ${product.maker} ${product.spec} 백송이엔지` (구글 이미지 검색 SEO 핵심)
  * 3. 이미지 아래 부품번호(P/N): <p> / <span> 태그를 통해 드래그 및 복사 가능한 실제 텍스트로 출력
- * 4. Microdata / Schema.org 속성 (itemScope, itemType="https://schema.org/Product") 자동 포함
+ * 4. JSON-LD 구조화 데이터는 페이지 단위 스키마에서 통합 관리
  */
 export const ProductCard: React.FC<ProductCardProps> = ({
   product,
@@ -57,8 +57,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   return (
     <div
       id={`prod-card-${product.id}`}
-      itemScope
-      itemType="https://schema.org/Product"
       className="bg-white rounded-3xl border border-slate-200/90 shadow-sm hover:shadow-xl hover:border-emerald-300/80 transition-all duration-300 flex flex-col group overflow-hidden"
     >
       {/* Product Image Area - Clean seamless white background */}
@@ -81,7 +79,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           src={imgSrc}
           alt={imgAlt}
           title={imgAlt}
-          itemProp="image"
           className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 relative z-0"
           referrerPolicy="no-referrer"
           onError={(e) => {
@@ -102,7 +99,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         <div>
           <div className="flex items-start justify-between gap-2 mb-3">
             <h3
-              itemProp="name"
               className="text-lg sm:text-xl font-extrabold text-slate-900 group-hover:text-emerald-600 transition-colors leading-snug font-tech-heading tracking-tight"
             >
               {title}
@@ -148,7 +144,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 </div>
                 {/* 드래그 및 복사 가능한 실제 텍스트 span/p 태그 */}
                 <span
-                  itemProp="mpn"
                   className="font-pn font-bold text-xs sm:text-[13px] text-emerald-300 bg-slate-950/80 px-2.5 py-1 rounded-lg border border-emerald-500/30 truncate max-w-[72%] text-right tracking-wider select-all cursor-text"
                   title={partNumber}
                 >
@@ -163,7 +158,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   MAKER
                 </span>
                 <span
-                  itemProp="brand"
                   className="font-semibold text-slate-800 text-xs sm:text-sm truncate max-w-[70%] text-right select-text cursor-text"
                 >
                   {makerName}
