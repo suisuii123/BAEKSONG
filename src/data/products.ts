@@ -183,7 +183,8 @@ export function getProductImageAlt(product: {
 export function toProductSlug(pn: string): string {
   return (pn || '')
     .trim()
-    .replace(/[^a-zA-Z0-9가-힣-]+/g, '-')
+    .toLowerCase()
+    .replace(/[^a-z0-9가-힣-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
 }

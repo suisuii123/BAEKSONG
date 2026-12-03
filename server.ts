@@ -9,14 +9,16 @@ import { sendInquiryEmail, testSmtpConnection, getSmtpConfig } from "./server/ma
 
 dotenv.config();
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+function getGeminiClient(): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY || '',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      }
     }
-  }
-});
+  });
+}
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const CMS_STORAGE_FILE = path.join(DATA_DIR, 'cms_persistent_data.json');
@@ -40,7 +42,7 @@ if (!fs.existsSync(DRAWINGS_DIR)) {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
@@ -522,7 +524,7 @@ Return JSON ONLY with this exact structure:
   "chinese": { "fieldName": "Simplified Chinese translation" }
 }`;
 
-        const response = await ai.models.generateContent({
+        const response = await getGeminiClient().models.generateContent({
           model: "gemini-3.6-flash",
           contents: prompt,
           config: {
@@ -556,7 +558,7 @@ Return JSON only in this format:
   "chinese": "Translated text in Simplified Chinese"
 }`;
 
-      const response = await ai.models.generateContent({
+      const response = await getGeminiClient().models.generateContent({
         model: "gemini-3.6-flash",
         contents: prompt,
         config: {
@@ -616,7 +618,7 @@ Return JSON only in this format:
             if (prod) {
               let html = fs.readFileSync(indexPath, 'utf-8');
               const partNo = prod.pn || prod.pl || pnQuery;
-              const slug = partNo.trim().replace(/[^a-zA-Z0-9가-힣-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+              const slug = partNo.trim().toLowerCase().replace(/[^a-z0-9가-힣-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
               const canonicalUrl = `https://baeksongeng.com/product/${slug}/`;
               const title = prod.title || prod.name || partNo;
               const maker = prod.maker || '';

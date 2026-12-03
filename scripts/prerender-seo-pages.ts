@@ -217,7 +217,7 @@ ${JSON.stringify(
   });
 }
 
-function buildProductPage(baseHtml: string, product: SitemapProduct): string {
+function buildProductPage(baseHtml: string, product: SitemapProduct, productsList: SitemapProduct[]): string {
   const canonicalUrl = `${BASE_URL}/product/${product.slug}/`;
   const fullImgUrl = product.imageUrl || `${BASE_URL}/product-images/${product.slug}.jpg`;
   const altText = getProductImageAlt(product);
@@ -225,6 +225,12 @@ function buildProductPage(baseHtml: string, product: SitemapProduct): string {
   const spec = product.spec || product.categoryName || '반도체 장비 메탈 부품 정밀가공';
   const title = `${product.pn} | Baeksong Eng`;
   const description = `${product.pn} ${product.name} (${maker}) - ${spec}. 반도체 장비 메탈 부품 초정밀 5축 가공 전문기업 (주)백송이엔지 (Baeksong Eng).`;
+
+  // 동일 제조사·인접 품목을 우선 연결해 구글봇이 전체 40개 제품 페이지를 빠짐없이 크롤링하도록 내부 링크 구성
+  const otherProducts = productsList.filter((p) => p.slug !== product.slug);
+  const sameMaker = otherProducts.filter((p) => (p.maker || '') === maker);
+  const diffMaker = otherProducts.filter((p) => (p.maker || '') !== maker);
+  const relatedProducts = [...sameMaker, ...diffMaker].slice(0, 8);
 
   const productSchema = {
     '@context': 'https://schema.org',
@@ -287,8 +293,21 @@ ${JSON.stringify(productSchema, null, 2)}
     </script>
     <!-- END_SCHEMA_PRODUCT_JSONLD -->`;
 
+  const relatedLinksHtml = relatedProducts
+    .map(
+      (rp) =>
+        `          <li style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;">
+            <a href="${BASE_URL}/product/${rp.slug}/" style="text-decoration:none;color:#0f172a;display:block;">
+              <strong style="display:block;font-family:monospace;color:#047857;font-size:13px;">${escapeXml(rp.pn)}</strong>
+              <span style="display:block;font-size:13px;font-weight:600;margin-top:4px;">${escapeXml(rp.name)}</span>
+              <span style="display:block;font-size:11px;color:#64748b;margin-top:2px;">${escapeXml(rp.maker || '')}</span>
+            </a>
+          </li>`
+    )
+    .join('\n');
+
   // 완전히 노출되는(non-hidden, visible) 고화질 제품 카드 HTML (구글 이미지 봇이 로고가 아닌 제품 사진을 색인하도록 보장)
-  const rootInnerHtml = `      <main style="max-width:720px;margin:0 auto;padding:96px 20px 64px;font-family:sans-serif;color:#0f172a;">
+  const rootInnerHtml = `      <main style="max-width:860px;margin:0 auto;padding:96px 20px 64px;font-family:sans-serif;color:#0f172a;">
         <nav aria-label="breadcrumb" style="margin-bottom:20px;font-size:13px;color:#475569;">
           <a href="${BASE_URL}/" style="color:#047857;text-decoration:none;">(주)백송이엔지</a> &gt;
           <a href="${BASE_URL}/products/" style="color:#047857;text-decoration:none;">주요 가공 제품 카탈로그</a> &gt;
@@ -297,14 +316,20 @@ ${JSON.stringify(productSchema, null, 2)}
         <article style="background:#ffffff;border:1px solid #e2e8f0;border-radius:24px;padding:24px;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
           <figure style="margin:0 0 24px;text-align:center;">
             <img src="${escapeXml(fullImgUrl)}" alt="${escapeXml(altText)}" title="${escapeXml(altText)}" width="800" height="533" loading="eager" style="display:block;width:100%;max-width:640px;height:auto;margin:0 auto;border-radius:12px;" />
-            <figcaption style="margin-top:8px;font-size:12px;color:#64748b;">${escapeXml(product.pn)} ${escapeXml(product.name)} (${escapeXml(maker)}) - (주)백송이엔지</figcaption>
+            <figcaption style="margin-top:8px;font-size:12px;color:#64748b;">${escapeXml(product.pn)} ${escapeXml(product.name)} (${escapeXml(maker)}) - Baeksong Eng ((주)백송이엔지)</figcaption>
           </figure>
           <h1 style="font-size:24px;font-weight:800;margin:0 0 12px;color:#0f172a;">${escapeXml(product.pn)} ${escapeXml(product.name)}</h1>
           <p style="margin:6px 0;font-size:15px;"><strong>부품번호(P/N):</strong> <span style="font-family:monospace;color:#047857;font-weight:700;">${escapeXml(product.pn)}</span></p>
-          <p style="margin:6px 0;font-size:15px;"><strong>설비/제조사(MAKER):</strong> ${escapeXml(maker)}</p>
-          <p style="margin:6px 0;font-size:14px;color:#475569;"><strong>규격 및 특징:</strong> ${escapeXml(spec)}</p>
-          <p style="margin:16px 0 0;font-size:13px;color:#64748b;">반도체 장비 메탈 부품 초정밀 5축 가공 전문 (주)백송이엔지 | 견적문의 032-816-3690</p>
+          <p style="margin:6px 0;font-size:15px;"><strong>적용 설비/제조사(MAKER):</strong> ${escapeXml(maker)}${product.categoryName ? ` (${escapeXml(product.categoryName)})` : ''}</p>
+          <p style="margin:6px 0;font-size:14px;color:#475569;"><strong>규격 및 가공 특징:</strong> ${escapeXml(spec)}. (주)백송이엔지(Baeksong Eng)는 인천 남동국가산업단지 내 5축 MCT 및 3D CMM 정밀 측정 설비를 보유하고 반도체 공정 챔버·라이너·전극 메탈 부품을 초정밀 가공·품질 검증하여 공급합니다.</p>
+          <p style="margin:16px 0 0;font-size:13px;color:#64748b;">도면 견적 및 제작 문의: 032-816-3690 | <a href="${BASE_URL}/contact/" style="color:#047857;">찾아오시는 길</a></p>
         </article>
+        <section aria-label="관련 정밀가공 부품" style="margin-top:36px;">
+          <h2 style="font-size:18px;font-weight:700;margin:0 0 14px;color:#0f172a;">관련 반도체 장비 정밀가공 부품 (${escapeXml(maker)})</h2>
+          <ul style="list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;">
+${relatedLinksHtml}
+          </ul>
+        </section>
       </main>`;
 
   return replaceMetaTags(baseHtml, {
@@ -347,7 +372,7 @@ function prerenderAll() {
   for (const product of productsList) {
     const outDir = path.join(distDir, 'product', product.slug);
     fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(path.join(outDir, 'index.html'), buildProductPage(baseHtml, product), 'utf-8');
+    fs.writeFileSync(path.join(outDir, 'index.html'), buildProductPage(baseHtml, product, productsList), 'utf-8');
     generatedCount++;
   }
 

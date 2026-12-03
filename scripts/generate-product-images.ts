@@ -16,7 +16,6 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import sharp from 'sharp';
 import { toProductSlug } from '../src/data/products';
 
 const CMS_PATH = path.resolve(process.cwd(), 'data', 'cms_persistent_data.json');
@@ -83,6 +82,7 @@ async function main() {
     }
 
     try {
+      const { default: sharp } = await import('sharp');
       const res = await fetch(imgUrl);
       if (!res.ok) {
         console.warn(`[Image SEO] Failed HTTP ${res.status} for ${slug}`);

@@ -47,7 +47,7 @@ export const TechProductsSection: React.FC = () => {
           delete (window as any).__INITIAL_PN__;
           return;
         }
-        const slugFromPath = decodeURIComponent(pathMatch[1]);
+        const slugFromPath = decodeURIComponent(pathMatch[1]).toLowerCase();
         const matchedProd = products.find(
           (p) => toProductSlug(p.pn || p.pl || p.title || '') === slugFromPath
         );
