@@ -56,6 +56,7 @@ export const Header: React.FC = () => {
       }
       if (window.history.pushState) {
         window.history.pushState({}, '', targetPath);
+        window.dispatchEvent(new PopStateEvent('popstate'));
       }
     }
     setActiveNav(targetNav);

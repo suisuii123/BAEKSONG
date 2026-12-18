@@ -25,11 +25,11 @@ export interface SmtpSettings {
 }
 
 export function getSmtpConfig(): SmtpSettings {
-  let host = process.env.SMTP_HOST || 'smtp.naver.com';
-  let port = parseInt(process.env.SMTP_PORT || '465', 10);
-  let user = process.env.SMTP_USER || 'baeksong_eng';
-  let pass = process.env.SMTP_PASS || '';
-  let targetEmail = process.env.MAIL_TO || 'baeksong_eng@naver.com';
+  let host = 'smtp.naver.com';
+  let port = 465;
+  let user = 'baeksong_eng';
+  let pass = '';
+  let targetEmail = 'baeksong_eng@naver.com';
 
   // Check data/cms_persistent_data.json if env pass is not provided
   try {

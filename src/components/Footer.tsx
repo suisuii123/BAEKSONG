@@ -24,6 +24,7 @@ export const Footer: React.FC = () => {
     setActiveNav(id);
     if (typeof window !== 'undefined' && window.history.pushState) {
       window.history.pushState({}, '', `/${id}/`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

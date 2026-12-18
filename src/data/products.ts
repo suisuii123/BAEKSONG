@@ -1,7 +1,23 @@
 import { Product } from '../types';
 import watermarkedSlugsList from './watermarkedImages.json';
+import persistentJson from '../../data/cms_persistent_data.json';
 
 const WATERMARKED_SLUGS = new Set<string>(Array.isArray(watermarkedSlugsList) ? watermarkedSlugsList : []);
+
+const DEFAULT_BUNDLED_URL_BY_SLUG = new Map<string, string>();
+if (Array.isArray((persistentJson as any)?.products)) {
+  for (const item of (persistentJson as any).products) {
+    const pn = (item?.pn || item?.pl || item?.pnEn || '').trim();
+    const slug = pn
+      .toLowerCase()
+      .replace(/[^a-z0-9가-힣-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
+    if (slug && typeof item?.imageUrl === 'string' && item.imageUrl.trim()) {
+      DEFAULT_BUNDLED_URL_BY_SLUG.set(slug, item.imageUrl.trim());
+    }
+  }
+}
 
 /**
  * ============================================================================
@@ -139,11 +155,15 @@ export const products: ProductItem[] = [
 export function getProductImageSrc(product: { pn?: string; pl?: string; imageUrl?: string }): string {
   const partNumber = (product.pn || product.pl || '').trim();
   const slug = toProductSlug(partNumber);
-  if (slug && WATERMARKED_SLUGS.has(slug) && (!product.imageUrl || !product.imageUrl.startsWith('data:'))) {
+  const trimmedUrl = (product.imageUrl || '').trim();
+  const bundledUrl = slug ? DEFAULT_BUNDLED_URL_BY_SLUG.get(slug) : undefined;
+  const isUnchangedBundledImage = !trimmedUrl || (bundledUrl !== undefined && trimmedUrl === bundledUrl);
+
+  if (slug && WATERMARKED_SLUGS.has(slug) && isUnchangedBundledImage) {
     return `/product-images/${slug}.jpg`;
   }
-  if (product.imageUrl && product.imageUrl.trim()) {
-    return product.imageUrl;
+  if (trimmedUrl) {
+    return trimmedUrl;
   }
   return partNumber ? `/product-images/${slug || partNumber}.jpg` : '/hero/hero_slide_1.jpg';
 }

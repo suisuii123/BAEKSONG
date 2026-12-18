@@ -128,6 +128,8 @@ interface CMSContextType {
   setIsAdminOpen: (open: boolean) => void;
   isQuoteModalOpen: boolean;
   setIsQuoteModalOpen: (open: boolean) => void;
+  quotePrefillMessage: string;
+  setQuotePrefillMessage: (msg: string) => void;
   isSeoModalOpen: boolean;
   setIsSeoModalOpen: (open: boolean) => void;
   activeNav: string;
@@ -183,12 +185,10 @@ function sanitizeDepartments(depts: Department[]): Department[] {
 function sanitizeProducts(prods: Product[]): Product[] {
   if (!Array.isArray(prods) || prods.length === 0) return initialProducts;
 
-  // Filter out any stale/deleted products that might exist in old browser local storage / IndexedDB caches
+  // Filter out only exact obsolete mock IDs that might remain in legacy local caches
   const activeProds = prods.filter((p) => {
     if (!p) return false;
     if (p.id === 'prod-1' || p.id === 'prod-33806' || p.id === 'prod-1787019500973') return false;
-    if (p.pn && (p.pn.includes('0020-33806') || p.pn.includes('0010-09231'))) return false;
-    if (p.title && (p.title.includes('33806') || p.title.toLowerCase().includes('pendlum') || p.title.toLowerCase().includes('pendulum'))) return false;
     return true;
   });
 
@@ -228,6 +228,11 @@ function sanitizeProducts(prods: Product[]): Product[] {
       if (!updated.imageUrl && defaultProd.imageUrl) {
         updated.imageUrl = defaultProd.imageUrl;
       }
+    }
+    if (Array.isArray(updated.additionalImages)) {
+      updated.additionalImages = updated.additionalImages.filter(
+        (img) => typeof img === 'string' && img.trim().length > 0
+      );
     }
     return updated;
   });
@@ -459,6 +464,7 @@ export const CMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const [isQuoteModalOpen, setIsQuoteModalOpen] = useState<boolean>(false);
+  const [quotePrefillMessage, setQuotePrefillMessage] = useState<string>('');
   const [isSeoModalOpen, setIsSeoModalOpen] = useState<boolean>(false);
   const [activeNav, setActiveNav] = useState<string>(() => {
     if (typeof window !== 'undefined') {
@@ -1296,6 +1302,8 @@ export const CMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsAdminOpen,
         isQuoteModalOpen,
         setIsQuoteModalOpen,
+        quotePrefillMessage,
+        setQuotePrefillMessage,
         isSeoModalOpen,
         setIsSeoModalOpen,
         activeNav,

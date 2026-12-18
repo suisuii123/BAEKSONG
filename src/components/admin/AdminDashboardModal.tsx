@@ -5,6 +5,9 @@ import { Product, Equipment, NewsPost, HistoryItem, Department, Language, HeroSl
 import { autoTranslateText } from '../../utils/translator';
 import { submitToFormspree, DEFAULT_FORMSPREE_ENDPOINT } from '../../utils/formspree';
 import { uploadImageToStorage } from '../../services/firebaseStorage';
+import { ProductWatermarkOverlay } from '../ProductWatermarkOverlay';
+import { isPreWatermarkedImageSrc } from '../../data/products';
+import { processImageToWhiteBackground, processUrlToWhiteBackgroundFile } from '../../utils/whiteBackground';
 import defaultHero1 from '../../assets/images/hero_vm960l_machining_1787646786697.jpg';
 import defaultHero2 from '../../assets/images/hero_slide_2_exact_product_1787647780186.jpg';
 import defaultHero3 from '../../assets/images/hero_slide_inspection_1787646308926.jpg';
@@ -52,6 +55,7 @@ import {
   AlertCircle,
   KeyRound,
   Send,
+  Search,
 } from 'lucide-react';
 
 export const AdminDashboardModal: React.FC = () => {
@@ -118,26 +122,41 @@ export const AdminDashboardModal: React.FC = () => {
   >('hero');
 
 
-  // File Upload Helper with optional automatic Watermark application, HTML5 Canvas compression, and Firebase Cloud Storage upload
-  const handleFileUpload = (
+  // File Upload Helper with optional automatic white-background processing and Firebase Cloud Storage upload
+  const handleFileUpload = async (
     file: File,
     callback: (finalUrl: string) => void,
-    options?: { watermark?: boolean; folder?: string }
+    options?: { watermark?: boolean; folder?: string; whitenBg?: boolean }
   ) => {
     if (!file) return;
-    showToast('사진 업로드 중...');
 
     const folder = options?.folder || (activeTab === 'factory' ? 'factory_photos' : activeTab === 'products' ? 'products' : activeTab === 'equipment' ? 'equipment_photos' : 'cms_uploads');
+    let fileToUpload = file;
+
+    if (options?.whitenBg) {
+      showToast('배경 자동 흰색 처리 및 업로드 중...');
+      try {
+        fileToUpload = await processImageToWhiteBackground(file);
+      } catch (bgErr) {
+        console.warn('White background processing fallback to original file:', bgErr);
+        fileToUpload = file;
+      }
+    } else {
+      showToast('사진 업로드 중...');
+    }
 
     const reader = new FileReader();
     reader.onload = async (e) => {
       const rawDataUrl = typeof e.target?.result === 'string' ? e.target.result : '';
       try {
-        // Upload user's exact file without any distortion or lossy conversion
-        const uploadResult = await uploadImageToStorage(file, folder);
+        const uploadResult = await uploadImageToStorage(fileToUpload, folder);
         if (uploadResult.isCloudStorage && uploadResult.url) {
           callback(uploadResult.url);
-          showToast('구글 클라우드 스토리지(pro-axis-wdw25)에 원본 사진이 영구 업로드되었습니다.');
+          showToast(
+            options?.whitenBg
+              ? '배경 흰색 정리 후 클라우드 스토리지에 업로드되었습니다.'
+              : '구글 클라우드 스토리지(pro-axis-wdw25)에 원본 사진이 영구 업로드되었습니다.'
+          );
         } else if (rawDataUrl) {
           callback(rawDataUrl);
           showToast('사진이 안전하게 등록되었습니다.');
@@ -150,7 +169,50 @@ export const AdminDashboardModal: React.FC = () => {
     reader.onerror = () => {
       showToast('파일 읽기 오류가 발생했습니다.');
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(fileToUpload);
+  };
+
+  // Multi-file upload helper for product gallery additional images
+  const handleMultiFileUpload = async (
+    fileList: FileList | null,
+    callback: (uploadedUrls: string[]) => void,
+    folder = 'products'
+  ) => {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    showToast(`${files.length}장의 사진 업로드 중...`);
+
+    const readAsDataUrl = (f: File) =>
+      new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(typeof ev.target?.result === 'string' ? ev.target.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(f);
+      });
+
+    const uploaded: string[] = [];
+    for (const file of files) {
+      try {
+        const res = await uploadImageToStorage(file, folder);
+        if (res.isCloudStorage && res.url) {
+          uploaded.push(res.url);
+        } else {
+          const dataUrl = await readAsDataUrl(file);
+          if (dataUrl) uploaded.push(dataUrl);
+        }
+      } catch (err) {
+        console.error('Multi image upload error:', err);
+        const dataUrl = await readAsDataUrl(file);
+        if (dataUrl) uploaded.push(dataUrl);
+      }
+    }
+
+    if (uploaded.length > 0) {
+      callback(uploaded);
+      showToast(`${uploaded.length}장의 제품 사진이 워터마크와 함께 등록되었습니다.`);
+    } else {
+      showToast('이미지 업로드에 실패했습니다.');
+    }
   };
 
   // State for adding History Item
@@ -189,6 +251,13 @@ export const AdminDashboardModal: React.FC = () => {
   const [newProdMakerCn, setNewProdMakerCn] = useState('');
   const [newProdCat, setNewProdCat] = useState<string>('chamber');
   const [newProdImageUrl, setNewProdImageUrl] = useState('');
+  const [newProdAdditionalImages, setNewProdAdditionalImages] = useState<string[]>([]);
+  const [newProdAdditionalUrlInput, setNewProdAdditionalUrlInput] = useState('');
+  const [editProdAdditionalUrlInput, setEditProdAdditionalUrlInput] = useState('');
+  const [cmsProductSearch, setCmsProductSearch] = useState('');
+  const [cmsProductCategoryFilter, setCmsProductCategoryFilter] = useState<string>('all');
+  const [autoWhiteProductBg, setAutoWhiteProductBg] = useState(true);
+  const [isWhiteningBg, setIsWhiteningBg] = useState(false);
 
   // State for adding Equipment
   const [newEqName, setNewEqName] = useState('');
@@ -3941,9 +4010,23 @@ export const AdminDashboardModal: React.FC = () => {
                   </select>
                 </div>
 
-                {/* Product Image Upload */}
+                {/* Product Main Image Upload */}
                 <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2">
-                  <label className="block font-semibold text-slate-700 text-xs">제품 대표 이미지 파일 업로드</label>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="block font-semibold text-slate-700 text-xs">제품 대표 이미지 업로드</label>
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={autoWhiteProductBg}
+                          onChange={(e) => setAutoWhiteProductBg(e.target.checked)}
+                          className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                        />
+                        <span>배경 자동 흰색 처리</span>
+                      </label>
+                      <span className="text-[11px] font-semibold text-emerald-700">백송이엔지 워터마크 자동 적용</span>
+                    </div>
+                  </div>
                   <div className="flex items-center gap-3">
                     <label className="px-3.5 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-xs cursor-pointer border border-purple-300 flex items-center gap-1.5 shrink-0">
                       <Upload className="w-4 h-4 text-purple-700" />
@@ -3958,7 +4041,8 @@ export const AdminDashboardModal: React.FC = () => {
                               e.target.files[0],
                               (dataUrl) => {
                                 setNewProdImageUrl(dataUrl);
-                              }
+                              },
+                              { folder: 'products', whitenBg: autoWhiteProductBg }
                             );
                           }
                         }}
@@ -3974,12 +4058,85 @@ export const AdminDashboardModal: React.FC = () => {
                   </div>
                   {newProdImageUrl && (
                     <div className="pt-2 flex items-center gap-3">
-                      <div className="relative w-16 h-16 rounded-lg border border-slate-200 overflow-hidden bg-white flex items-center justify-center p-1 shrink-0">
+                      <div className="relative w-20 h-16 rounded-lg border border-slate-200 overflow-hidden bg-white flex items-center justify-center p-1 shrink-0">
                         <img src={newProdImageUrl} alt="preview" className="w-full h-full object-contain" />
+                        {!isPreWatermarkedImageSrc(newProdImageUrl) && <ProductWatermarkOverlay size="sm" />}
                       </div>
                       <span className="text-[11px] text-slate-500">
-                        선택된 원본 고화질 이미지가 등록됩니다.
+                        대표 사진이 등록되며 백송이엔지 워터마크가 자동으로 표시됩니다.
                       </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Additional Product Gallery Photos Upload (Multiple) */}
+                <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="block font-semibold text-slate-700 text-xs">
+                      제품 상세 추가 사진 등록 ({newProdAdditionalImages.length}장)
+                    </label>
+                    <span className="text-[11px] text-slate-500">상세페이지 하단에 썸네일로 함께 노출됩니다 (다중 선택 가능)</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs cursor-pointer border border-emerald-300 flex items-center gap-1.5 shrink-0">
+                      <Plus className="w-4 h-4 text-emerald-700" />
+                      <span>추가 사진 여러 장 선택</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          const files = e.target.files;
+                          handleMultiFileUpload(files, (urls) => {
+                            setNewProdAdditionalImages((prev) => [...prev, ...urls]);
+                          });
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="추가 이미지 URL 붙여넣기 (https://...)"
+                      value={newProdAdditionalUrlInput}
+                      onChange={(e) => setNewProdAdditionalUrlInput(e.target.value)}
+                      className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = newProdAdditionalUrlInput.trim();
+                        if (!url) return;
+                        setNewProdAdditionalImages((prev) => [...prev, url]);
+                        setNewProdAdditionalUrlInput('');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs cursor-pointer shrink-0"
+                    >
+                      + URL 추가
+                    </button>
+                  </div>
+
+                  {newProdAdditionalImages.length > 0 && (
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-2">
+                      {newProdAdditionalImages.map((imgUrl, idx) => (
+                        <div
+                          key={`new-add-img-${idx}`}
+                          className="relative aspect-[4/3] rounded-lg border border-slate-200 bg-white overflow-hidden p-1 group"
+                        >
+                          <img src={imgUrl} alt={`추가 사진 ${idx + 1}`} className="w-full h-full object-contain" />
+                          {!isPreWatermarkedImageSrc(imgUrl) && <ProductWatermarkOverlay size="sm" />}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewProdAdditionalImages((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="absolute top-1 right-1 z-20 p-1 rounded-md bg-red-600 text-white hover:bg-red-700 shadow-sm cursor-pointer"
+                            title="사진 삭제"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -4035,6 +4192,7 @@ export const AdminDashboardModal: React.FC = () => {
                       category: newProdCat,
                       categoryName: selectedCategoryObj?.name || newProdCat.toUpperCase(),
                       imageUrl: newProdImageUrl.trim() || '',
+                      additionalImages: newProdAdditionalImages.length > 0 ? newProdAdditionalImages : undefined,
                       featured: true,
                     });
                     alert('제품이 등록되었으며 영문 및 중문 정보가 저장되었습니다.');
@@ -4048,6 +4206,8 @@ export const AdminDashboardModal: React.FC = () => {
                     setNewProdMakerEn('');
                     setNewProdMakerCn('');
                     setNewProdImageUrl('');
+                    setNewProdAdditionalImages([]);
+                    setNewProdAdditionalUrlInput('');
                   }}
                   className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-md cursor-pointer"
                 >
@@ -4056,12 +4216,112 @@ export const AdminDashboardModal: React.FC = () => {
                 </button>
               </div>
 
-              {/* 3. Products Catalog List (제품명, P/N, MAKER 관리) */}
-              <div className="space-y-4">
-                <h4 className="font-bold text-slate-900 text-sm">등록된 가공 제품 목록 ({products.length})</h4>
-                <div className="space-y-3">
-                  {products.map((prod) => {
-                    const isEditing = editingProductId === prod.id;
+              {/* 3. Products Catalog List (제품명, P/N, MAKER 관리 + 검색/필터) */}
+              {(() => {
+                const q = cmsProductSearch.trim().toLowerCase();
+                const qNorm = q.replace(/[\s-_]/g, '');
+                const filteredCmsProducts = products.filter((prod) => {
+                  if (cmsProductCategoryFilter !== 'all' && prod.category !== cmsProductCategoryFilter) {
+                    return false;
+                  }
+                  if (!q) return true;
+                  const catName = productCategories.find((c) => c.id === prod.category)?.name || prod.categoryName || prod.category || '';
+                  const candidates = [
+                    prod.pn,
+                    prod.pnEn,
+                    prod.pnCn,
+                    prod.pl,
+                    prod.plEn,
+                    prod.plCn,
+                    prod.title,
+                    prod.titleEn,
+                    prod.titleCn,
+                    prod.maker,
+                    prod.makerEn,
+                    prod.makerCn,
+                    catName,
+                  ].filter(Boolean) as string[];
+
+                  return candidates.some((val) => {
+                    const lower = val.toLowerCase();
+                    if (lower.includes(q)) return true;
+                    if (qNorm && lower.replace(/[\s-_]/g, '').includes(qNorm)) return true;
+                    return false;
+                  });
+                });
+
+                return (
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <h4 className="font-bold text-slate-900 text-sm">
+                        등록된 가공 제품 목록 ({products.length})
+                        {(q || cmsProductCategoryFilter !== 'all') && (
+                          <span className="ml-2 text-xs font-semibold text-purple-700">
+                            · 검색 결과 {filteredCmsProducts.length}건
+                          </span>
+                        )}
+                      </h4>
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 sm:max-w-lg">
+                        <div className="relative flex-1">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            id="cms-product-search-input"
+                            value={cmsProductSearch}
+                            onChange={(e) => setCmsProductSearch(e.target.value)}
+                            placeholder="품번(P/N), 제품명, MAKER 검색..."
+                            className="w-full pl-9 pr-8 py-2 rounded-xl bg-white border border-slate-300 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/15 text-xs text-slate-900 placeholder:text-slate-400 outline-none"
+                          />
+                          {cmsProductSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setCmsProductSearch('')}
+                              title="검색어 지우기"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <select
+                          id="cms-product-category-filter"
+                          value={cmsProductCategoryFilter}
+                          onChange={(e) => setCmsProductCategoryFilter(e.target.value)}
+                          className="px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-700 outline-none focus:border-purple-500 cursor-pointer"
+                        >
+                          <option value="all">전체 카테고리 ({products.length})</option>
+                          {productCategories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name} ({products.filter((p) => p.category === cat.id).length})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {filteredCmsProducts.length === 0 ? (
+                      <div className="p-8 bg-slate-50 border border-slate-200 rounded-2xl text-center space-y-2.5">
+                        <p className="text-xs font-semibold text-slate-600">
+                          일치하는 제품이 없습니다.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCmsProductSearch('');
+                            setCmsProductCategoryFilter('all');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>검색 초기화</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {filteredCmsProducts.map((prod) => {
+                          const isEditing = editingProductId === prod.id;
 
                     if (isEditing && editingProductForm) {
                       return (
@@ -4246,24 +4506,41 @@ export const AdminDashboardModal: React.FC = () => {
                             </div>
                           </div>
 
-                          {/* Image URL & Upload */}
+                          {/* Main Image URL & Upload */}
                           <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 text-xs">
-                            <label className="block font-semibold text-slate-700">제품 이미지</label>
-                            <div className="flex items-center gap-3">
-                              <div className="relative w-12 h-12 rounded-lg border border-slate-200 overflow-hidden bg-white flex items-center justify-center p-0.5 shrink-0">
-                                {editingProductForm.imageUrl ? (
-                                  <img
-                                    src={editingProductForm.imageUrl}
-                                    alt="preview"
-                                    className="w-full h-full object-contain"
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <label className="block font-semibold text-slate-700">제품 대표 이미지</label>
+                              <div className="flex items-center gap-3 flex-wrap">
+                                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={autoWhiteProductBg}
+                                    onChange={(e) => setAutoWhiteProductBg(e.target.checked)}
+                                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                                   />
+                                  <span>배경 자동 흰색 처리</span>
+                                </label>
+                                <span className="text-[11px] font-semibold text-emerald-700">워터마크 자동 적용됨</span>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <div className="relative w-14 h-12 rounded-lg border border-slate-200 overflow-hidden bg-white flex items-center justify-center p-0.5 shrink-0">
+                                {editingProductForm.imageUrl ? (
+                                  <>
+                                    <img
+                                      src={editingProductForm.imageUrl}
+                                      alt="preview"
+                                      className="w-full h-full object-contain"
+                                    />
+                                    {!isPreWatermarkedImageSrc(editingProductForm.imageUrl) && <ProductWatermarkOverlay size="sm" />}
+                                  </>
                                 ) : (
                                   <span className="text-[9px] text-slate-400">No Img</span>
                                 )}
                               </div>
                               <label className="px-3 py-1.5 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[11px] cursor-pointer border border-purple-300 flex items-center gap-1 shrink-0">
                                 <Upload className="w-3.5 h-3.5 text-purple-700" />
-                                <span>이미지 교체</span>
+                                <span>대표 사진 교체</span>
                                 <input
                                   type="file"
                                   accept="image/*"
@@ -4274,27 +4551,195 @@ export const AdminDashboardModal: React.FC = () => {
                                         e.target.files[0],
                                         (dataUrl) => {
                                           setEditingProductForm({ ...editingProductForm, imageUrl: dataUrl });
-                                        }
+                                        },
+                                        { folder: 'products', whitenBg: autoWhiteProductBg }
                                       );
                                     }
                                   }}
                                 />
                               </label>
+                              {editingProductForm.imageUrl && (
+                                <button
+                                  type="button"
+                                  disabled={isWhiteningBg}
+                                  onClick={async () => {
+                                    const currentUrl = editingProductForm.imageUrl;
+                                    if (!currentUrl) return;
+                                    setIsWhiteningBg(true);
+                                    showToast('기존 대표사진 배경을 흰색으로 정리하는 중...');
+                                    try {
+                                      const whitenedFile = await processUrlToWhiteBackgroundFile(
+                                        currentUrl,
+                                        `${editingProductForm.pn || 'product'}_whitebg.jpg`
+                                      );
+                                      const res = await uploadImageToStorage(whitenedFile, 'products');
+                                      if (res.isCloudStorage && res.url) {
+                                        setEditingProductForm((prev) =>
+                                          prev ? { ...prev, imageUrl: res.url } : null
+                                        );
+                                        showToast('대표사진 배경이 깨끗한 흰색으로 변환되었습니다.');
+                                      } else {
+                                        const reader = new FileReader();
+                                        reader.onload = (ev) => {
+                                          const dataUrl = typeof ev.target?.result === 'string' ? ev.target.result : '';
+                                          if (dataUrl) {
+                                            setEditingProductForm((prev) =>
+                                              prev ? { ...prev, imageUrl: dataUrl } : null
+                                            );
+                                            showToast('대표사진 배경이 흰색으로 변환되었습니다.');
+                                          }
+                                        };
+                                        reader.readAsDataURL(whitenedFile);
+                                      }
+                                    } catch (err) {
+                                      console.warn('White bg convert error:', err);
+                                      showToast('현재 환경에서는 PC에서 대표 사진 교체를 눌러 다시 올려주세요.');
+                                    } finally {
+                                      setIsWhiteningBg(false);
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 font-bold text-[11px] cursor-pointer border border-emerald-300 flex items-center gap-1 shrink-0"
+                                  title="이미 올라간 대표사진의 배경을 흰색(#FFFFFF)으로 자동 정리합니다"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
+                                  <span>{isWhiteningBg ? '변환 중...' : '배경 흰색 정리'}</span>
+                                </button>
+                              )}
                               <input
                                 type="text"
                                 value={editingProductForm.imageUrl}
                                 onChange={(e) => setEditingProductForm({ ...editingProductForm, imageUrl: e.target.value })}
-                                className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
+                                className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
                               />
                             </div>
-                            {editingProductForm.imageUrl && (
-                              <div className="mt-2 flex items-center gap-3">
-                                <div className="w-12 h-12 rounded bg-white border border-slate-200 flex items-center justify-center p-0.5 overflow-hidden shrink-0">
-                                  <img src={editingProductForm.imageUrl} alt="preview" className="w-full h-full object-contain" />
-                                </div>
-                                <span className="text-[11px] text-slate-500">
-                                  선택된 원본 고화질 이미지가 유지됩니다.
-                                </span>
+                          </div>
+
+                          {/* Additional Product Gallery Photos Manager */}
+                          <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2.5 text-xs">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <label className="block font-semibold text-slate-700">
+                                제품 상세 추가 사진 갤러리 ({(editingProductForm.additionalImages || []).length}장)
+                              </label>
+                              <span className="text-[11px] text-slate-500">추가 사진에도 백송이엔지 워터마크 자동 합성 표시</span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-[11px] cursor-pointer border border-emerald-300 flex items-center gap-1 shrink-0">
+                                <Plus className="w-3.5 h-3.5 text-emerald-700" />
+                                <span>추가 사진 올리기 (다중 선택)</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  multiple
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const files = e.target.files;
+                                    handleMultiFileUpload(files, (urls) => {
+                                      setEditingProductForm((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              additionalImages: [...(prev.additionalImages || []), ...urls],
+                                            }
+                                          : null
+                                      );
+                                    });
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+
+                              <input
+                                type="text"
+                                placeholder="추가 이미지 URL 입력 (https://...)"
+                                value={editProdAdditionalUrlInput}
+                                onChange={(e) => setEditProdAdditionalUrlInput(e.target.value)}
+                                className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const url = editProdAdditionalUrlInput.trim();
+                                  if (!url) return;
+                                  setEditingProductForm((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          additionalImages: [...(prev.additionalImages || []), url],
+                                        }
+                                      : null
+                                  );
+                                  setEditProdAdditionalUrlInput('');
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px] cursor-pointer shrink-0"
+                              >
+                                + 추가
+                              </button>
+                            </div>
+
+                            {Array.isArray(editingProductForm.additionalImages) && editingProductForm.additionalImages.length > 0 && (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
+                                {editingProductForm.additionalImages.map((extraUrl, idx) => (
+                                  <div
+                                    key={`edit-add-img-${idx}`}
+                                    className="rounded-xl border border-slate-200 bg-slate-50 p-1.5 space-y-1.5"
+                                  >
+                                    <div className="relative aspect-[4/3] rounded-lg bg-white border border-slate-200 overflow-hidden flex items-center justify-center p-1">
+                                      <img
+                                        src={extraUrl}
+                                        alt={`추가 사진 ${idx + 1}`}
+                                        className="w-full h-full object-contain"
+                                        referrerPolicy="no-referrer"
+                                      />
+                                      {!isPreWatermarkedImageSrc(extraUrl) && <ProductWatermarkOverlay size="sm" />}
+                                    </div>
+                                    <div className="flex items-center justify-between gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingProductForm((prev) => {
+                                            if (!prev) return null;
+                                            const curExtras = [...(prev.additionalImages || [])];
+                                            const chosen = curExtras[idx];
+                                            const oldMain = prev.imageUrl;
+                                            const nextExtras = curExtras.filter((_, i) => i !== idx);
+                                            if (oldMain && oldMain !== chosen) {
+                                              nextExtras.unshift(oldMain);
+                                            }
+                                            return {
+                                              ...prev,
+                                              imageUrl: chosen,
+                                              additionalImages: nextExtras,
+                                            };
+                                          });
+                                        }}
+                                        className="flex-1 py-1 px-1.5 rounded bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 font-bold text-[10px] cursor-pointer truncate"
+                                        title="이 사진을 대표 이미지로 지정"
+                                      >
+                                        대표 지정
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingProductForm((prev) =>
+                                            prev
+                                              ? {
+                                                  ...prev,
+                                                  additionalImages: (prev.additionalImages || []).filter(
+                                                    (_, i) => i !== idx
+                                                  ),
+                                                }
+                                              : null
+                                          );
+                                        }}
+                                        className="p-1 rounded bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 cursor-pointer shrink-0"
+                                        title="사진 삭제"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
                             )}
                           </div>
@@ -4369,12 +4814,15 @@ export const AdminDashboardModal: React.FC = () => {
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="relative w-14 h-14 bg-white p-1 rounded-xl border border-slate-200 shrink-0 overflow-hidden flex items-center justify-center">
                             {prod.imageUrl ? (
-                              <img
-                                src={prod.imageUrl}
-                                alt={prod.title}
-                                className="w-full h-full object-contain"
-                                referrerPolicy="no-referrer"
-                              />
+                              <>
+                                <img
+                                  src={prod.imageUrl}
+                                  alt={prod.title}
+                                  className="w-full h-full object-contain"
+                                  referrerPolicy="no-referrer"
+                                />
+                                {!isPreWatermarkedImageSrc(prod.imageUrl) && <ProductWatermarkOverlay size="sm" />}
+                              </>
                             ) : (
                               <span className="text-[9px] text-slate-300">No Img</span>
                             )}
@@ -4385,6 +4833,11 @@ export const AdminDashboardModal: React.FC = () => {
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 font-bold border border-purple-200">
                                 {categoryName}
                               </span>
+                              {Array.isArray(prod.additionalImages) && prod.additionalImages.length > 0 && (
+                                <span className="text-[10px] font-semibold text-emerald-700">
+                                  · 사진 {1 + prod.additionalImages.length}장
+                                </span>
+                              )}
                             </div>
 
                             {/* P/N & MAKER info */}
@@ -4415,7 +4868,11 @@ export const AdminDashboardModal: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setEditingProductId(prod.id);
-                              setEditingProductForm({ ...prod });
+                              setEditingProductForm({
+                                ...prod,
+                                additionalImages: Array.isArray(prod.additionalImages) ? [...prod.additionalImages] : [],
+                              });
+                              setEditProdAdditionalUrlInput('');
                             }}
                             className="px-2.5 py-1.5 rounded-xl bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
                             title="제품 정보 수정"
@@ -4464,7 +4921,10 @@ export const AdminDashboardModal: React.FC = () => {
                     );
                   })}
                 </div>
-              </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 

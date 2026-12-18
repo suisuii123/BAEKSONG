@@ -13,6 +13,7 @@ interface ProductCardProps {
   categoryLabel?: string;
   isCopied: boolean;
   onCopyLink: (pn: string, id: string) => void;
+  onSelectProduct?: (product: Product) => void;
 }
 
 /**
@@ -31,6 +32,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   categoryLabel,
   isCopied,
   onCopyLink,
+  onSelectProduct,
 }) => {
   // Google Image SEO 이미지 경로 자동 결정 (`images/${product.pn}.jpg`)
   const imgSrc = getProductImageSrc({
@@ -57,19 +59,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   return (
     <div
       id={`prod-card-${product.id}`}
-      className="bg-white rounded-3xl border border-slate-200/90 shadow-sm hover:shadow-xl hover:border-emerald-300/80 transition-all duration-300 flex flex-col group overflow-hidden"
+      onClick={() => {
+        if (typeof window !== 'undefined' && window.getSelection()?.toString().trim()) {
+          return;
+        }
+        onSelectProduct?.(product);
+      }}
+      role={onSelectProduct ? 'button' : undefined}
+      tabIndex={onSelectProduct ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (onSelectProduct && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onSelectProduct(product);
+        }
+      }}
+      className={`bg-white rounded-3xl border border-slate-200/90 shadow-sm hover:shadow-xl hover:border-emerald-300/80 transition-all duration-300 flex flex-col group overflow-hidden ${
+        onSelectProduct ? 'cursor-pointer' : ''
+      }`}
     >
       {/* Product Image Area - Clean seamless white background */}
       <div className="relative h-64 sm:h-72 overflow-hidden bg-white flex items-center justify-center p-6 border-b border-slate-100">
-        {/* Category Badge on Top-Right */}
-        {categoryLabel && (
-          <div className="absolute top-4 right-4 z-20">
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-extrabold bg-slate-900/90 text-white shadow-sm backdrop-blur-sm border border-white/20 tracking-wide">
-              {categoryLabel}
-            </span>
-          </div>
-        )}
-
         {/* 
           [구글 이미지 SEO 핵심 img 태그]
           - src: /product-images/{slug}.jpg (워터마크 합성 완료된 자사 도메인 고화질 이미지)
@@ -97,6 +106,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Card Content - Title, P/N, MAKER */}
       <div className="p-6 text-left flex flex-col flex-1 justify-between bg-white">
         <div>
+          {categoryLabel && (
+            <div className="text-xs font-medium text-slate-400 mb-1.5">
+              {categoryLabel}
+            </div>
+          )}
+
           <div className="flex items-start justify-between gap-2 mb-3">
             <h3
               className="text-lg sm:text-xl font-extrabold text-slate-900 group-hover:text-emerald-600 transition-colors leading-snug font-tech-heading tracking-tight"
@@ -108,7 +123,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <button
               type="button"
               id={`copy-link-${product.id}`}
-              onClick={() => onCopyLink(partNumber || title, product.id)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCopyLink(partNumber || title, product.id);
+              }}
               className="shrink-0 p-2 rounded-xl text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer border border-transparent hover:border-emerald-200"
               title="이 제품 고유 검색 링크 복사"
             >
@@ -135,16 +153,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         {(partNumber || makerName) && (
           <div className="pt-4 border-t border-slate-100 space-y-2">
             {partNumber && (
-              <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-slate-900 border border-slate-800/90 shadow-sm group-hover:border-emerald-500/40 transition-colors">
+              <div
+                className="flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-slate-900 border border-slate-800/90 shadow-sm group-hover:border-emerald-500/40 transition-colors"
+              >
                 <div className="flex items-center gap-1.5 shrink-0 pl-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                   <span className="text-[11px] font-black text-slate-400 uppercase tracking-widest font-mono">
                     P/N
                   </span>
                 </div>
                 {/* 드래그 및 복사 가능한 실제 텍스트 span/p 태그 */}
                 <span
-                  className="font-pn font-bold text-xs sm:text-[13px] text-emerald-300 bg-slate-950/80 px-2.5 py-1 rounded-lg border border-emerald-500/30 truncate max-w-[72%] text-right tracking-wider select-all cursor-text"
+                  className="font-pn font-bold text-xs sm:text-[13px] text-emerald-300 bg-slate-950/80 px-2.5 py-1 rounded-lg border border-emerald-500/30 truncate max-w-[72%] text-right tracking-wider select-text"
                   title={partNumber}
                 >
                   {partNumber}
@@ -158,7 +177,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   MAKER
                 </span>
                 <span
-                  className="font-semibold text-slate-800 text-xs sm:text-sm truncate max-w-[70%] text-right select-text cursor-text"
+                  className="font-semibold text-slate-800 text-xs sm:text-sm truncate max-w-[70%] text-right select-text"
                 >
                   {makerName}
                 </span>

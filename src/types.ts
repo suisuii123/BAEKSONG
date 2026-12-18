@@ -119,6 +119,7 @@ export interface Product {
   surfaceFinishEn?: string;
   surfaceFinishCn?: string;
   imageUrl: string;
+  additionalImages?: string[];
   featured: boolean;
   hideWatermark?: boolean;
   specs?: { [key: string]: string };

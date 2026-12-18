@@ -589,6 +589,56 @@ Return JSON only in this format:
     }
   });
 
+  // Strictly allowlisted image proxy for client-side white-background processing of existing Firebase Storage product photos
+  app.get("/api/proxy-image", async (req, res) => {
+    try {
+      const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+      if (!rawUrl) {
+        return res.status(400).json({ error: "Missing url query parameter" });
+      }
+
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        return res.status(400).json({ error: "Invalid url" });
+      }
+
+      const isAllowedFirebaseStorage =
+        parsed.protocol === "https:" &&
+        parsed.hostname === "firebasestorage.googleapis.com" &&
+        parsed.pathname.startsWith("/v0/b/pro-axis-wdw25.firebasestorage.app/");
+
+      if (!isAllowedFirebaseStorage) {
+        return res.status(403).json({ error: "URL not permitted" });
+      }
+
+      const upstream = await fetch(parsed.toString(), {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(15000),
+      });
+
+      if (!upstream.ok) {
+        return res.status(upstream.status).json({ error: `Upstream returned ${upstream.status}` });
+      }
+
+      const contentType = upstream.headers.get("content-type") || "";
+      if (!contentType.startsWith("image/")) {
+        return res.status(415).json({ error: "Upstream response is not an image" });
+      }
+
+      const arrayBuffer = await upstream.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", "no-store");
+      return res.send(buffer);
+    } catch (error: any) {
+      console.error("[Server] Error in /api/proxy-image:", error);
+      return res.status(502).json({ error: "Failed to load upstream image" });
+    }
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({

@@ -1,9 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useCMS } from '../context/CMSContext';
 import { useLanguage } from '../context/LanguageContext';
+import { Product } from '../types';
 import { Layers, Search, X, RotateCcw, Hash } from 'lucide-react';
 import { initialProducts } from '../data/initialData';
 import { ProductCard } from './ProductCard';
+import { ProductDetailView } from './ProductDetailView';
 import { getProductImageSrc, getProductImageAlt, toProductSlug } from '../data/products';
 
 const defaultFallbackMap: Record<string, string> = {};
@@ -33,36 +35,62 @@ export const TechProductsSection: React.FC = () => {
   });
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [selectedProductSlug, setSelectedProductSlug] = useState<string | null>(null);
 
-  // Sync Search Query if URL changes (pathname /product/{slug}/ or ?pn=...)
+  // Sync Search Query & Direct Product Detail URL (/product/{slug}/ or ?pn=...)
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    const syncFromLocation = () => {
+      if (typeof window === 'undefined') return;
       const pathMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/i);
       if (pathMatch && pathMatch[1]) {
         const initialPn = (window as any).__INITIAL_PN__;
-        if (typeof initialPn === 'string' && initialPn.trim()) {
-          if (initialPn.trim() !== searchQuery) {
-            setSearchQuery(initialPn.trim());
-          }
-          delete (window as any).__INITIAL_PN__;
-          return;
-        }
         const slugFromPath = decodeURIComponent(pathMatch[1]).toLowerCase();
         const matchedProd = products.find(
           (p) => toProductSlug(p.pn || p.pl || p.title || '') === slugFromPath
         );
-        const resolvedPn = matchedProd ? (matchedProd.pn || matchedProd.pl || slugFromPath) : slugFromPath;
+        setSelectedProductSlug(slugFromPath);
+        if (matchedProd) {
+          setSelectedProductId(matchedProd.id);
+        }
+        if (typeof initialPn === 'string' && initialPn.trim()) {
+          setSearchQuery(initialPn.trim());
+          delete (window as any).__INITIAL_PN__;
+          return;
+        }
+        const resolvedPn = matchedProd
+          ? matchedProd.pn || matchedProd.pl || slugFromPath
+          : slugFromPath;
         if (resolvedPn && resolvedPn !== searchQuery) {
           setSearchQuery(resolvedPn);
         }
         return;
       }
+
       const params = new URLSearchParams(window.location.search);
       const urlPn = params.get('pn') || params.get('search') || params.get('q') || params.get('product');
-      if (urlPn && urlPn !== searchQuery) {
+      if (urlPn) {
         setSearchQuery(urlPn);
+        const normQuery = urlPn.trim().toLowerCase().replace(/[\s-_]/g, '');
+        const exactMatch = products.find((p) => {
+          const pnVal = (p.pn || p.pl || '').toLowerCase().replace(/[\s-_]/g, '');
+          return pnVal && pnVal === normQuery;
+        });
+        if (exactMatch) {
+          setSelectedProductId(exactMatch.id);
+        }
+      } else {
+        setSelectedProductId(null);
+        setSelectedProductSlug(null);
+        if (window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase() === 'products') {
+          setSearchQuery('');
+        }
       }
-    }
+    };
+
+    syncFromLocation();
+    window.addEventListener('popstate', syncFromLocation);
+    return () => window.removeEventListener('popstate', syncFromLocation);
   }, [products]);
 
   // Dynamic Google & Naver Schema.org Structured Data (JSON-LD) for Products with Image SEO
@@ -196,16 +224,77 @@ export const TechProductsSection: React.FC = () => {
     });
   }, [products, activeCategory, searchQuery, productCategories]);
 
+  const selectedProduct = useMemo(() => {
+    if (selectedProductId) {
+      const byId = products.find((p) => p.id === selectedProductId);
+      if (byId) return byId;
+    }
+    if (selectedProductSlug) {
+      return (
+        products.find(
+          (p) => toProductSlug(p.pn || p.pl || p.title || '') === selectedProductSlug
+        ) || null
+      );
+    }
+    return null;
+  }, [products, selectedProductId, selectedProductSlug]);
+
   // Sync document.title when viewing a single product (/product/{slug}/ or single search match)
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    if (selectedProduct) {
+      const targetPn = selectedProduct.pn || selectedProduct.pl || selectedProduct.title;
+      document.title = `${targetPn} | Baeksong Eng`;
+      return;
+    }
     if (searchQuery.trim() && filteredProducts.length === 1) {
       const targetPn = filteredProducts[0].pn || filteredProducts[0].pl || searchQuery.trim();
       document.title = `${targetPn} | Baeksong Eng`;
     } else if (!searchQuery.trim() && window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase() === 'products') {
       document.title = '제품소개 | (주)백송이엔지 - TEL, AMAT, LAM 반도체 장비 부품';
     }
-  }, [searchQuery, filteredProducts]);
+  }, [selectedProduct, searchQuery, filteredProducts]);
+
+  const handleSelectProduct = (prod: Product) => {
+    const partNo = prod.pn || prod.pl || prod.title;
+    const slug = toProductSlug(partNo || prod.id);
+    setSelectedProductId(prod.id);
+    setSelectedProductSlug(slug || null);
+    if (typeof window !== 'undefined') {
+      try {
+        if (slug && window.history.pushState) {
+          window.history.pushState({}, '', `/product/${slug}/`);
+        }
+      } catch (err) {
+        console.warn('Product pushState warning:', err);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleBackToCatalog = () => {
+    setSelectedProductId(null);
+    setSelectedProductSlug(null);
+    setSearchQuery('');
+    if (typeof window !== 'undefined' && window.history.pushState) {
+      try {
+        if ((window as any).__INITIAL_PN__) {
+          delete (window as any).__INITIAL_PN__;
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.delete('pn');
+        url.searchParams.delete('search');
+        url.searchParams.delete('q');
+        url.searchParams.delete('product');
+        if (url.pathname.toLowerCase().startsWith('/product/')) {
+          url.pathname = '/products/';
+        }
+        window.history.pushState({}, '', url.toString());
+      } catch (err) {
+        console.warn('Back to catalog pushState warning:', err);
+      }
+    }
+  };
 
   const handleClearSearch = () => {
     setSearchQuery('');
@@ -218,7 +307,7 @@ export const TechProductsSection: React.FC = () => {
       url.searchParams.delete('search');
       url.searchParams.delete('q');
       url.searchParams.delete('product');
-      if (url.pathname.startsWith('/product/')) {
+      if (url.pathname.toLowerCase().startsWith('/product/')) {
         url.pathname = '/products/';
       }
       window.history.pushState({}, '', url.toString());
@@ -242,6 +331,43 @@ export const TechProductsSection: React.FC = () => {
       });
     }
   };
+
+  if (selectedProduct) {
+    const catObj = (productCategories || []).find((c) => c.id === selectedProduct.category);
+    const selectedCategoryLabel =
+      language === 'EN'
+        ? catObj?.nameEn || selectedProduct.categoryNameEn || catObj?.name || selectedProduct.categoryName || selectedProduct.category
+        : language === 'CN'
+        ? catObj?.nameCn || selectedProduct.categoryNameCn || catObj?.name || selectedProduct.categoryName || selectedProduct.category
+        : catObj?.name || selectedProduct.categoryName || selectedProduct.category;
+
+    const sameMakerOrCat = products.filter(
+      (p) =>
+        p.id !== selectedProduct.id &&
+        ((selectedProduct.maker && p.maker === selectedProduct.maker) ||
+          p.category === selectedProduct.category)
+    );
+    const fallbackOthers = products.filter(
+      (p) => p.id !== selectedProduct.id && !sameMakerOrCat.some((s) => s.id === p.id)
+    );
+    const relatedProducts = [...sameMakerOrCat, ...fallbackOthers].slice(0, 3);
+
+    return (
+      <section id="products" className="py-16 sm:py-24 bg-slate-50 relative border-t border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+          <ProductDetailView
+            product={selectedProduct}
+            relatedProducts={relatedProducts}
+            categoryLabel={selectedCategoryLabel}
+            onBack={handleBackToCatalog}
+            onSelectProduct={handleSelectProduct}
+            onCopyLink={handleCopyProductLink}
+            isCopied={copiedId === selectedProduct.id}
+          />
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section id="products" className="py-24 bg-slate-50 relative border-t border-slate-200/80">
@@ -273,6 +399,12 @@ export const TechProductsSection: React.FC = () => {
               id="product-part-number-search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && filteredProducts.length === 1) {
+                  e.preventDefault();
+                  handleSelectProduct(filteredProducts[0]);
+                }
+              }}
               placeholder={t.products.searchPlaceholder || '품번(P/N), 제품명, 제조사를 입력하세요 (예: 0020-34694 / 0021-09625)'}
               className="w-full pl-11 pr-12 py-3.5 bg-white border-2 border-slate-200 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 rounded-2xl text-sm sm:text-base text-slate-900 placeholder:text-slate-400 font-medium shadow-sm transition-all duration-200 outline-none font-pn"
             />
@@ -394,6 +526,7 @@ export const TechProductsSection: React.FC = () => {
                   categoryLabel={categoryLabel}
                   isCopied={isCopied}
                   onCopyLink={handleCopyProductLink}
+                  onSelectProduct={handleSelectProduct}
                 />
               );
             })}

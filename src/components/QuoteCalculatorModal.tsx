@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useCMS } from '../context/CMSContext';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -17,7 +17,14 @@ import {
 import { submitDirectInquiry } from '../services/inquiryService';
 
 export const QuoteCalculatorModal: React.FC = () => {
-  const { isQuoteModalOpen, setIsQuoteModalOpen, companyInfo, addInquiry } = useCMS();
+  const {
+    isQuoteModalOpen,
+    setIsQuoteModalOpen,
+    quotePrefillMessage,
+    setQuotePrefillMessage,
+    companyInfo,
+    addInquiry,
+  } = useCMS();
   const { t } = useLanguage();
 
   const [companyName, setCompanyName] = useState('');
@@ -30,6 +37,12 @@ export const QuoteCalculatorModal: React.FC = () => {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isQuoteModalOpen && quotePrefillMessage) {
+      setMessage(quotePrefillMessage);
+    }
+  }, [isQuoteModalOpen, quotePrefillMessage]);
 
   if (!isQuoteModalOpen) return null;
 
@@ -106,6 +119,7 @@ export const QuoteCalculatorModal: React.FC = () => {
           id="close-quote-modal"
           onClick={() => {
             setIsQuoteModalOpen(false);
+            setQuotePrefillMessage('');
             setSubmitted(false);
           }}
           className="absolute top-6 right-6 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900"
@@ -140,6 +154,7 @@ export const QuoteCalculatorModal: React.FC = () => {
             <button
               onClick={() => {
                 setIsQuoteModalOpen(false);
+                setQuotePrefillMessage('');
                 setSubmitted(false);
                 setSubmitError(null);
               }}
