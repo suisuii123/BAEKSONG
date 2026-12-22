@@ -1,8 +1,10 @@
 import { Product } from '../types';
 import watermarkedSlugsList from './watermarkedImages.json';
+import watermarkedSourcesMap from './watermarkedImageSources.json';
 import persistentJson from '../../data/cms_persistent_data.json';
 
 const WATERMARKED_SLUGS = new Set<string>(Array.isArray(watermarkedSlugsList) ? watermarkedSlugsList : []);
+const GENERATED_SOURCE_URLS = (watermarkedSourcesMap || {}) as Record<string, string>;
 
 const DEFAULT_BUNDLED_URL_BY_SLUG = new Map<string, string>();
 if (Array.isArray((persistentJson as any)?.products)) {
@@ -156,10 +158,15 @@ export function getProductImageSrc(product: { pn?: string; pl?: string; imageUrl
   const partNumber = (product.pn || product.pl || '').trim();
   const slug = toProductSlug(partNumber);
   const trimmedUrl = (product.imageUrl || '').trim();
+  const generatedSourceUrl = slug ? GENERATED_SOURCE_URLS[slug] : undefined;
   const bundledUrl = slug ? DEFAULT_BUNDLED_URL_BY_SLUG.get(slug) : undefined;
-  const isUnchangedBundledImage = !trimmedUrl || (bundledUrl !== undefined && trimmedUrl === bundledUrl);
+  const matchesStaticWatermarked =
+    !trimmedUrl ||
+    (generatedSourceUrl !== undefined
+      ? trimmedUrl === generatedSourceUrl
+      : bundledUrl !== undefined && trimmedUrl === bundledUrl);
 
-  if (slug && WATERMARKED_SLUGS.has(slug) && isUnchangedBundledImage) {
+  if (slug && WATERMARKED_SLUGS.has(slug) && matchesStaticWatermarked) {
     return `/product-images/${slug}.jpg`;
   }
   if (trimmedUrl) {

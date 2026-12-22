@@ -122,7 +122,7 @@ export const AdminDashboardModal: React.FC = () => {
   >('hero');
 
 
-  // File Upload Helper with optional automatic white-background processing and Firebase Cloud Storage upload
+  // File Upload Helper with optional AI white-background processing and Firebase Cloud Storage upload
   const handleFileUpload = async (
     file: File,
     callback: (finalUrl: string) => void,
@@ -134,12 +134,20 @@ export const AdminDashboardModal: React.FC = () => {
     let fileToUpload = file;
 
     if (options?.whitenBg) {
-      showToast('배경 자동 흰색 처리 및 업로드 중...');
+      setIsWhiteningBg(true);
+      setWhiteBgProgress('AI 배경 제거 준비 중...');
+      showToast('AI가 제품 윤곽을 인식해 배경을 제거하고 있습니다...');
       try {
-        fileToUpload = await processImageToWhiteBackground(file);
+        fileToUpload = await processImageToWhiteBackground(file, (msg) => {
+          setWhiteBgProgress(msg);
+        });
       } catch (bgErr) {
-        console.warn('White background processing fallback to original file:', bgErr);
+        console.warn('AI white background processing fallback to original file:', bgErr);
+        showToast('AI 배경 제거에 실패해 원본 사진을 그대로 업로드합니다.');
         fileToUpload = file;
+      } finally {
+        setIsWhiteningBg(false);
+        setWhiteBgProgress(null);
       }
     } else {
       showToast('사진 업로드 중...');
@@ -153,8 +161,8 @@ export const AdminDashboardModal: React.FC = () => {
         if (uploadResult.isCloudStorage && uploadResult.url) {
           callback(uploadResult.url);
           showToast(
-            options?.whitenBg
-              ? '배경 흰색 정리 후 클라우드 스토리지에 업로드되었습니다.'
+            options?.whitenBg && fileToUpload !== file
+              ? 'AI 배경 흰색 정리 후 클라우드 스토리지에 업로드되었습니다.'
               : '구글 클라우드 스토리지(pro-axis-wdw25)에 원본 사진이 영구 업로드되었습니다.'
           );
         } else if (rawDataUrl) {
@@ -258,6 +266,7 @@ export const AdminDashboardModal: React.FC = () => {
   const [cmsProductCategoryFilter, setCmsProductCategoryFilter] = useState<string>('all');
   const [autoWhiteProductBg, setAutoWhiteProductBg] = useState(true);
   const [isWhiteningBg, setIsWhiteningBg] = useState(false);
+  const [whiteBgProgress, setWhiteBgProgress] = useState<string | null>(null);
 
   // State for adding Equipment
   const [newEqName, setNewEqName] = useState('');
@@ -4027,18 +4036,29 @@ export const AdminDashboardModal: React.FC = () => {
                       <span className="text-[11px] font-semibold text-emerald-700">백송이엔지 워터마크 자동 적용</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <label className="px-3.5 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-xs cursor-pointer border border-purple-300 flex items-center gap-1.5 shrink-0">
-                      <Upload className="w-4 h-4 text-purple-700" />
-                      <span>PC에서 이미지 선택</span>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label
+                      className={`px-3.5 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-xs border border-purple-300 flex items-center gap-1.5 shrink-0 ${
+                        isWhiteningBg ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                      }`}
+                    >
+                      {isWhiteningBg ? (
+                        <Loader2 className="w-4 h-4 text-purple-700 animate-spin" />
+                      ) : (
+                        <Upload className="w-4 h-4 text-purple-700" />
+                      )}
+                      <span>{isWhiteningBg ? 'AI 처리 중...' : 'PC에서 이미지 선택'}</span>
                       <input
                         type="file"
                         accept="image/*"
+                        disabled={isWhiteningBg}
                         className="hidden"
                         onChange={(e) => {
-                          if (e.target.files?.[0]) {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (file) {
                             handleFileUpload(
-                              e.target.files[0],
+                              file,
                               (dataUrl) => {
                                 setNewProdImageUrl(dataUrl);
                               },
@@ -4053,9 +4073,66 @@ export const AdminDashboardModal: React.FC = () => {
                       placeholder="또는 이미지 URL (https://...)"
                       value={newProdImageUrl}
                       onChange={(e) => setNewProdImageUrl(e.target.value)}
-                      className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
+                      className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
                     />
+                    {newProdImageUrl && (
+                      <button
+                        type="button"
+                        disabled={isWhiteningBg}
+                        onClick={async () => {
+                          const currentUrl = newProdImageUrl;
+                          if (!currentUrl) return;
+                          setIsWhiteningBg(true);
+                          setWhiteBgProgress('AI 배경 제거 준비 중...');
+                          showToast('AI가 대표사진 배경을 흰색으로 정리하고 있습니다...');
+                          try {
+                            const whitenedFile = await processUrlToWhiteBackgroundFile(
+                              currentUrl,
+                              `${newProdPN || 'product'}_whitebg.jpg`,
+                              (msg) => setWhiteBgProgress(msg)
+                            );
+                            const res = await uploadImageToStorage(whitenedFile, 'products');
+                            if (res.isCloudStorage && res.url) {
+                              setNewProdImageUrl(res.url);
+                              showToast('AI로 대표사진 배경이 깨끗한 흰색으로 변환되었습니다.');
+                            } else {
+                              const reader = new FileReader();
+                              reader.onload = (ev) => {
+                                const dataUrl = typeof ev.target?.result === 'string' ? ev.target.result : '';
+                                if (dataUrl) {
+                                  setNewProdImageUrl(dataUrl);
+                                  showToast('AI로 대표사진 배경이 깨끗한 흰색으로 변환되었습니다.');
+                                }
+                              };
+                              reader.readAsDataURL(whitenedFile);
+                            }
+                          } catch (err) {
+                            console.warn('White bg convert error:', err);
+                            const detail = err instanceof Error ? err.message : '';
+                            showToast(
+                              detail
+                                ? `AI 배경 정리 실패: ${detail.slice(0, 80)}`
+                                : 'PC에서 이미지 선택으로 원본 사진을 다시 올려주세요.'
+                            );
+                          } finally {
+                            setIsWhiteningBg(false);
+                            setWhiteBgProgress(null);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 font-bold text-[11px] cursor-pointer border border-emerald-300 flex items-center gap-1 shrink-0"
+                        title="AI로 현재 등록된 대표사진의 배경을 흰색(#FFFFFF)으로 자동 정리합니다"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>{isWhiteningBg ? '변환 중...' : '배경 흰색 정리'}</span>
+                      </button>
+                    )}
                   </div>
+                  {whiteBgProgress && (
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-emerald-600" />
+                      <span>{whiteBgProgress}</span>
+                    </div>
+                  )}
                   {newProdImageUrl && (
                     <div className="pt-2 flex items-center gap-3">
                       <div className="relative w-20 h-16 rounded-lg border border-slate-200 overflow-hidden bg-white flex items-center justify-center p-1 shrink-0">
@@ -4538,17 +4615,28 @@ export const AdminDashboardModal: React.FC = () => {
                                   <span className="text-[9px] text-slate-400">No Img</span>
                                 )}
                               </div>
-                              <label className="px-3 py-1.5 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[11px] cursor-pointer border border-purple-300 flex items-center gap-1 shrink-0">
-                                <Upload className="w-3.5 h-3.5 text-purple-700" />
-                                <span>대표 사진 교체</span>
+                              <label
+                                className={`px-3 py-1.5 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-[11px] border border-purple-300 flex items-center gap-1 shrink-0 ${
+                                  isWhiteningBg ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                                }`}
+                              >
+                                {isWhiteningBg ? (
+                                  <Loader2 className="w-3.5 h-3.5 text-purple-700 animate-spin" />
+                                ) : (
+                                  <Upload className="w-3.5 h-3.5 text-purple-700" />
+                                )}
+                                <span>{isWhiteningBg ? 'AI 처리 중...' : '대표 사진 교체'}</span>
                                 <input
                                   type="file"
                                   accept="image/*"
+                                  disabled={isWhiteningBg}
                                   className="hidden"
                                   onChange={(e) => {
-                                    if (e.target.files?.[0]) {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (file) {
                                       handleFileUpload(
-                                        e.target.files[0],
+                                        file,
                                         (dataUrl) => {
                                           setEditingProductForm({ ...editingProductForm, imageUrl: dataUrl });
                                         },
@@ -4566,18 +4654,20 @@ export const AdminDashboardModal: React.FC = () => {
                                     const currentUrl = editingProductForm.imageUrl;
                                     if (!currentUrl) return;
                                     setIsWhiteningBg(true);
-                                    showToast('기존 대표사진 배경을 흰색으로 정리하는 중...');
+                                    setWhiteBgProgress('AI 배경 제거 준비 중...');
+                                    showToast('AI가 기존 대표사진 배경을 흰색으로 정리하고 있습니다...');
                                     try {
                                       const whitenedFile = await processUrlToWhiteBackgroundFile(
                                         currentUrl,
-                                        `${editingProductForm.pn || 'product'}_whitebg.jpg`
+                                        `${editingProductForm.pn || 'product'}_whitebg.jpg`,
+                                        (msg) => setWhiteBgProgress(msg)
                                       );
                                       const res = await uploadImageToStorage(whitenedFile, 'products');
                                       if (res.isCloudStorage && res.url) {
                                         setEditingProductForm((prev) =>
                                           prev ? { ...prev, imageUrl: res.url } : null
                                         );
-                                        showToast('대표사진 배경이 깨끗한 흰색으로 변환되었습니다.');
+                                        showToast('AI로 대표사진 배경이 깨끗한 흰색으로 변환되었습니다.');
                                       } else {
                                         const reader = new FileReader();
                                         reader.onload = (ev) => {
@@ -4586,20 +4676,21 @@ export const AdminDashboardModal: React.FC = () => {
                                             setEditingProductForm((prev) =>
                                               prev ? { ...prev, imageUrl: dataUrl } : null
                                             );
-                                            showToast('대표사진 배경이 흰색으로 변환되었습니다.');
+                                            showToast('AI로 대표사진 배경이 흰색으로 변환되었습니다.');
                                           }
                                         };
                                         reader.readAsDataURL(whitenedFile);
                                       }
                                     } catch (err) {
                                       console.warn('White bg convert error:', err);
-                                      showToast('현재 환경에서는 PC에서 대표 사진 교체를 눌러 다시 올려주세요.');
+                                      showToast('현재 환경에서는 PC에서 대표 사진 교체를 눌러 원본 사진을 다시 올려주세요.');
                                     } finally {
                                       setIsWhiteningBg(false);
+                                      setWhiteBgProgress(null);
                                     }
                                   }}
                                   className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 font-bold text-[11px] cursor-pointer border border-emerald-300 flex items-center gap-1 shrink-0"
-                                  title="이미 올라간 대표사진의 배경을 흰색(#FFFFFF)으로 자동 정리합니다"
+                                  title="AI로 이미 올라간 대표사진의 배경을 흰색(#FFFFFF)으로 자동 정리합니다"
                                 >
                                   <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
                                   <span>{isWhiteningBg ? '변환 중...' : '배경 흰색 정리'}</span>
@@ -4612,6 +4703,12 @@ export const AdminDashboardModal: React.FC = () => {
                                 className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs"
                               />
                             </div>
+                            {whiteBgProgress && (
+                              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-emerald-600" />
+                                <span>{whiteBgProgress}</span>
+                              </div>
+                            )}
                           </div>
 
                           {/* Additional Product Gallery Photos Manager */}

@@ -5,7 +5,20 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'strip-unused-ort-wasm',
+        generateBundle(_options, bundle) {
+          for (const key of Object.keys(bundle)) {
+            if (/ort-wasm-.*\.wasm$/i.test(key)) {
+              delete bundle[key];
+            }
+          }
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

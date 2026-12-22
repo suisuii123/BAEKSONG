@@ -56,6 +56,21 @@ async function main() {
   const cms = JSON.parse(raw);
   const products: any[] = Array.isArray(cms.products) ? cms.products : [];
 
+  const manifestPath = path.resolve(process.cwd(), 'src', 'data', 'watermarkedImages.json');
+  const sourcesManifestPath = path.resolve(process.cwd(), 'src', 'data', 'watermarkedImageSources.json');
+  let previousSources: Record<string, string> = {};
+  if (fs.existsSync(sourcesManifestPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(sourcesManifestPath, 'utf-8'));
+      if (parsed && typeof parsed === 'object') {
+        previousSources = parsed;
+      }
+    } catch {
+      previousSources = {};
+    }
+  }
+  const nextSources: Record<string, string> = { ...previousSources };
+
   let created = 0;
   let skipped = 0;
   let failed = 0;
@@ -71,11 +86,18 @@ async function main() {
     }
 
     const outPath = path.join(OUT_DIR, `${slug}.jpg`);
+    const prevUrl = previousSources[slug];
+    const urlChanged = prevUrl !== undefined && prevUrl !== imgUrl;
 
-    // Reuse existing file during fast rebuilds unless --force flag is passed
-    if (fs.existsSync(outPath) && !process.argv.includes('--force')) {
+    // Reuse existing cached file only when source URL has not changed and --force is not passed
+    if (
+      fs.existsSync(outPath) &&
+      !urlChanged &&
+      !process.argv.includes('--force')
+    ) {
       const stat = fs.statSync(outPath);
       if (stat.size > 5000) {
+        nextSources[slug] = imgUrl;
         skipped++;
         continue;
       }
@@ -116,6 +138,7 @@ async function main() {
         .jpeg({ quality: 88, mozjpeg: true })
         .toFile(outPath);
 
+      nextSources[slug] = imgUrl;
       created++;
     } catch (err: any) {
       console.warn(`[Image SEO] Error processing ${slug}:`, err?.message || err);
@@ -123,14 +146,19 @@ async function main() {
     }
   }
 
-  // Write manifest of verified pre-watermarked product slugs for frontend ProductCard & SEO scripts
+  // Write manifests of verified pre-watermarked product slugs and their exact source URLs
   const availableSlugs = fs
     .readdirSync(OUT_DIR)
     .filter((f) => f.endsWith('.jpg'))
     .map((f) => f.replace(/\.jpg$/, ''))
     .sort();
-  const manifestPath = path.resolve(process.cwd(), 'src', 'data', 'watermarkedImages.json');
   fs.writeFileSync(manifestPath, JSON.stringify(availableSlugs, null, 2), 'utf-8');
+
+  const sortedSources: Record<string, string> = {};
+  for (const slug of Object.keys(nextSources).sort()) {
+    sortedSources[slug] = nextSources[slug];
+  }
+  fs.writeFileSync(sourcesManifestPath, JSON.stringify(sortedSources, null, 2), 'utf-8');
 
   console.log(`[Image SEO] Watermarked product images ready: ${created} generated, ${skipped} cached/skipped, ${failed} failed (manifest: ${availableSlugs.length} items).`);
 }
