@@ -9,7 +9,9 @@ export const DevCmsButton: React.FC = () => {
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
 
   useEffect(() => {
-    setIsDev(isDevOrStudioEnvironment());
+    const devMode = isDevOrStudioEnvironment();
+    setIsDev(devMode);
+    if (!devMode) return;
 
     // Keyboard shortcut (Alt + A) to open CMS anytime in AI Studio
     const handleKeyDown = (e: KeyboardEvent) => {

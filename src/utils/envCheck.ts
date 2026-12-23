@@ -16,13 +16,7 @@ export function isDevOrStudioEnvironment(): boolean {
     hostname === 'www.baeksongeng.co.kr';
 
   if (isProductionDomain) {
-    // Only show if explicit secret devmode query param is set: ?devmode=true
-    try {
-      const search = window.location.search.toLowerCase();
-      return search.includes('devmode=true') || search.includes('studio=true');
-    } catch {
-      return false;
-    }
+    return false;
   }
 
   // 2. Google AI Studio, Cloud Run Dev Containers, or Localhost

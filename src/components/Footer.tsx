@@ -9,11 +9,10 @@ import {
   Mail,
   ArrowUp,
   Building,
-  Lock,
 } from 'lucide-react';
 
 export const Footer: React.FC = () => {
-  const { companyInfo, setActiveNav, setIsAdminOpen } = useCMS();
+  const { companyInfo, setActiveNav } = useCMS();
   const { t, language } = useLanguage();
 
   const scrollToTop = () => {
@@ -206,14 +205,6 @@ export const Footer: React.FC = () => {
             <span>
               Copyright © {new Date().getFullYear()} {language === 'EN' || language === 'CN' ? (companyInfo.engName || 'BAEKSONG ENG') : companyInfo.name}. All Rights Reserved.
             </span>
-            <button
-              onClick={() => setIsAdminOpen(true)}
-              className="text-slate-600 hover:text-slate-400 transition-colors flex items-center gap-1 cursor-pointer font-mono"
-              title="관리자 CMS (/admin)"
-            >
-              <Lock className="w-2.5 h-2.5" />
-              <span>Admin</span>
-            </button>
           </div>
 
           <div className="flex items-center gap-4">

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { saveToStorage, getIDBItem } from '../utils/storage';
+import { isDevOrStudioEnvironment } from '../utils/envCheck';
 import {
   loadCMSFromFirestore,
   saveSectionToFirestore,
@@ -395,6 +396,7 @@ export const CMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const checkIsAdminRoute = () => {
     if (typeof window === 'undefined') return false;
+    if (!isDevOrStudioEnvironment()) return false;
     const path = window.location.pathname.toLowerCase();
     const hash = window.location.hash.toLowerCase();
     const search = window.location.search.toLowerCase();
@@ -411,6 +413,9 @@ export const CMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAdminOpen, setIsAdminOpenState] = useState<boolean>(() => checkIsAdminRoute());
 
   const setIsAdminOpen = (open: boolean) => {
+    if (open && !isDevOrStudioEnvironment()) {
+      return;
+    }
     setIsAdminOpenState(open);
     if (typeof window !== 'undefined') {
       try {
