@@ -105,7 +105,7 @@ async function main() {
 
     try {
       const { default: sharp } = await import('sharp');
-      const res = await fetch(imgUrl);
+      const res = await fetch(imgUrl, { signal: AbortSignal.timeout(12000) });
       if (!res.ok) {
         console.warn(`[Image SEO] Failed HTTP ${res.status} for ${slug}`);
         failed++;
@@ -160,12 +160,14 @@ async function main() {
   }
   fs.writeFileSync(sourcesManifestPath, JSON.stringify(sortedSources, null, 2), 'utf-8');
 
-  console.log(`[Image SEO] Watermarked product images ready: ${created} generated, ${skipped} cached/skipped, ${failed} failed (manifest: ${availableSlugs.length} items).`);
+  const failNote = failed > 0 ? `, ${failed} failed` : '';
+  console.log(`[Image SEO] Watermarked product images ready: ${created} generated, ${skipped} cached/skipped${failNote} (manifest: ${availableSlugs.length} items).`);
 
   // Optimize oversized (>350KB) additional gallery photos into fast full + thumbnail static copies
   const GALLERY_DIR = path.join(OUT_DIR, 'gallery');
   fs.mkdirSync(GALLERY_DIR, { recursive: true });
   const galleryManifestPath = path.resolve(process.cwd(), 'src', 'data', 'optimizedGalleryImages.json');
+  const smallCachePath = path.resolve(process.cwd(), 'data', 'gallery_small_cache.json');
   let galleryMap: Record<string, { full: string; thumb: string }> = {};
   if (fs.existsSync(galleryManifestPath)) {
     try {
@@ -177,12 +179,26 @@ async function main() {
       galleryMap = {};
     }
   }
+  const smallCache = new Set<string>();
+  if (!process.argv.includes('--force') && fs.existsSync(smallCachePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(smallCachePath, 'utf-8'));
+      if (Array.isArray(parsed)) {
+        for (const u of parsed) {
+          if (typeof u === 'string' && u) smallCache.add(u);
+        }
+      }
+    } catch {
+      // Ignore corrupt cache and rebuild
+    }
+  }
 
   let gCreated = 0;
   let gSkipped = 0;
   let gSmall = 0;
   let gFailed = 0;
   const activeExtraUrls = new Set<string>();
+  const pendingToProcess: Array<{ slug: string; idx: number; extraUrl: string }> = [];
 
   // Merge live Firestore products so gallery optimization covers newly registered products too
   let gallerySourceProducts: any[] = [...products];
@@ -194,7 +210,7 @@ async function main() {
       const dbId = fbCfg?.firestoreDatabaseId;
       if (projectId && dbId) {
         const fsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/cms_content/products`;
-        const fsRes = await fetch(fsUrl);
+        const fsRes = await fetch(fsUrl, { signal: AbortSignal.timeout(5000) });
         if (fsRes.ok) {
           const fsDoc = await fsRes.json();
           const values = fsDoc?.fields?.list?.arrayValue?.values;
@@ -243,53 +259,74 @@ async function main() {
         }
       }
 
-      try {
-        const headRes = await fetch(extraUrl, { method: 'HEAD' });
-        const contentLen = Number(headRes.headers.get('content-length') || 0);
-        if (headRes.ok && contentLen > 0 && contentLen <= 350 * 1024) {
-          gSmall++;
-          continue;
-        }
-
-        const { default: sharp } = await import('sharp');
-        const res = await fetch(extraUrl);
-        if (!res.ok) {
-          gFailed++;
-          continue;
-        }
-        const inputBuf = Buffer.from(await res.arrayBuffer());
-        if (inputBuf.length <= 350 * 1024) {
-          gSmall++;
-          continue;
-        }
-
-        const fileBase = `${slug}-extra-${idx + 1}`;
-        const fullRel = `/product-images/gallery/${fileBase}.jpg`;
-        const thumbRel = `/product-images/gallery/${fileBase}-thumb.jpg`;
-        const fullDisk = path.join(GALLERY_DIR, `${fileBase}.jpg`);
-        const thumbDisk = path.join(GALLERY_DIR, `${fileBase}-thumb.jpg`);
-
-        await sharp(inputBuf)
-          .rotate()
-          .resize({ width: 1400, height: 1400, fit: 'inside', withoutEnlargement: true })
-          .flatten({ background: '#ffffff' })
-          .jpeg({ quality: 82, progressive: true, mozjpeg: true })
-          .toFile(fullDisk);
-
-        await sharp(inputBuf)
-          .rotate()
-          .resize({ width: 280, height: 280, fit: 'inside', withoutEnlargement: true })
-          .flatten({ background: '#ffffff' })
-          .jpeg({ quality: 76, mozjpeg: true })
-          .toFile(thumbDisk);
-
-        galleryMap[extraUrl] = { full: fullRel, thumb: thumbRel };
-        gCreated++;
-      } catch (err: any) {
-        console.warn(`[Image SEO] Error optimizing gallery image ${slug}#${idx + 1}:`, err?.message || err);
-        gFailed++;
+      if (smallCache.has(extraUrl)) {
+        gSmall++;
+        continue;
       }
+
+      pendingToProcess.push({ slug, idx, extraUrl });
     }
+  }
+
+  // Process only brand-new uncached gallery URLs in small parallel batches
+  const CONCURRENCY = 6;
+  for (let i = 0; i < pendingToProcess.length; i += CONCURRENCY) {
+    const batch = pendingToProcess.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async ({ slug, idx, extraUrl }) => {
+        try {
+          const headRes = await fetch(extraUrl, {
+            method: 'HEAD',
+            signal: AbortSignal.timeout(8000),
+          });
+          const contentLen = Number(headRes.headers.get('content-length') || 0);
+          if (headRes.ok && contentLen > 0 && contentLen <= 350 * 1024) {
+            smallCache.add(extraUrl);
+            gSmall++;
+            return;
+          }
+
+          const { default: sharp } = await import('sharp');
+          const res = await fetch(extraUrl, { signal: AbortSignal.timeout(12000) });
+          if (!res.ok) {
+            gFailed++;
+            return;
+          }
+          const inputBuf = Buffer.from(await res.arrayBuffer());
+          if (inputBuf.length <= 350 * 1024) {
+            smallCache.add(extraUrl);
+            gSmall++;
+            return;
+          }
+
+          const fileBase = `${slug}-extra-${idx + 1}`;
+          const fullRel = `/product-images/gallery/${fileBase}.jpg`;
+          const thumbRel = `/product-images/gallery/${fileBase}-thumb.jpg`;
+          const fullDisk = path.join(GALLERY_DIR, `${fileBase}.jpg`);
+          const thumbDisk = path.join(GALLERY_DIR, `${fileBase}-thumb.jpg`);
+
+          await sharp(inputBuf)
+            .rotate()
+            .resize({ width: 1400, height: 1400, fit: 'inside', withoutEnlargement: true })
+            .flatten({ background: '#ffffff' })
+            .jpeg({ quality: 82, progressive: true, mozjpeg: true })
+            .toFile(fullDisk);
+
+          await sharp(inputBuf)
+            .rotate()
+            .resize({ width: 280, height: 280, fit: 'inside', withoutEnlargement: true })
+            .flatten({ background: '#ffffff' })
+            .jpeg({ quality: 76, mozjpeg: true })
+            .toFile(thumbDisk);
+
+          galleryMap[extraUrl] = { full: fullRel, thumb: thumbRel };
+          gCreated++;
+        } catch (err: any) {
+          console.warn(`[Image SEO] Error optimizing gallery image ${slug}#${idx + 1}:`, err?.message || err);
+          gFailed++;
+        }
+      })
+    );
   }
 
   const prunedGalleryMap: Record<string, { full: string; thumb: string }> = {};
@@ -299,7 +336,15 @@ async function main() {
     }
   }
   fs.writeFileSync(galleryManifestPath, JSON.stringify(prunedGalleryMap, null, 2), 'utf-8');
-  console.log(`[Image SEO] Gallery images optimized: ${gCreated} created, ${gSkipped} cached, ${gSmall} already small, ${gFailed} failed (manifest: ${Object.keys(prunedGalleryMap).length} items).`);
+
+  const prunedSmallCache = Array.from(smallCache)
+    .filter((u) => activeExtraUrls.has(u))
+    .sort();
+  fs.mkdirSync(path.dirname(smallCachePath), { recursive: true });
+  fs.writeFileSync(smallCachePath, JSON.stringify(prunedSmallCache, null, 2), 'utf-8');
+
+  const gFailNote = gFailed > 0 ? `, ${gFailed} failed` : '';
+  console.log(`[Image SEO] Gallery images optimized: ${gCreated} created, ${gSkipped} cached, ${gSmall} already small${gFailNote} (manifest: ${Object.keys(prunedGalleryMap).length} items).`);
 }
 
 main().catch((err) => {
