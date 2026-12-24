@@ -4644,7 +4644,9 @@ export const AdminDashboardModal: React.FC = () => {
                                       handleFileUpload(
                                         file,
                                         (dataUrl) => {
-                                          setEditingProductForm({ ...editingProductForm, imageUrl: dataUrl });
+                                          setEditingProductForm((prev) =>
+                                            prev ? { ...prev, imageUrl: dataUrl } : null
+                                          );
                                         },
                                         { folder: 'products', whitenBg: autoWhiteProductBg }
                                       );

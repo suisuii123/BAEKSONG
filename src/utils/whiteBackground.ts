@@ -38,7 +38,8 @@ function loadImageElementFromBlob(blob: Blob): Promise<HTMLImageElement> {
 }
 
 /**
- * Checks whether the outer 3% perimeter of the image is already pure studio white.
+ * Checks whether the image already has a clean white/studio-white background,
+ * including warm off-white backgrounds (228–255) or parts touching one edge.
  */
 function isAlreadyPureWhiteBackground(img: HTMLImageElement): boolean {
   const probeSize = 240;
@@ -57,10 +58,28 @@ function isAlreadyPureWhiteBackground(img: HTMLImageElement): boolean {
   ctx.drawImage(img, 0, 0, w, h);
   const { data } = ctx.getImageData(0, 0, w, h);
 
+  const isNeutralWhite = (r: number, g: number, b: number) =>
+    Math.min(r, g, b) >= 228 && Math.max(r, g, b) - Math.min(r, g, b) <= 18;
+
+  const cornerCoords = [
+    [2, 2],
+    [Math.max(0, w - 3), 2],
+    [2, Math.max(0, h - 3)],
+    [Math.max(0, w - 3), Math.max(0, h - 3)],
+  ];
+  let whiteCorners = 0;
+  for (const [cx, cy] of cornerCoords) {
+    const p = (cy * w + cx) * 4;
+    if (isNeutralWhite(data[p], data[p + 1], data[p + 2])) {
+      whiteCorners++;
+    }
+  }
+
   const marginX = Math.max(2, Math.round(w * 0.03));
   const marginY = Math.max(2, Math.round(h * 0.03));
   let total = 0;
-  let whiteCount = 0;
+  let neutralWhiteCount = 0;
+  let pureWhiteCount = 0;
 
   for (let y = 0; y < h; y++) {
     const isRowBorder = y < marginY || y >= h - marginY;
@@ -68,13 +87,20 @@ function isAlreadyPureWhiteBackground(img: HTMLImageElement): boolean {
       if (!isRowBorder && x >= marginX && x < w - marginX) continue;
       const p = (y * w + x) * 4;
       total++;
-      if (data[p] >= 245 && data[p + 1] >= 245 && data[p + 2] >= 245) {
-        whiteCount++;
+      if (isNeutralWhite(data[p], data[p + 1], data[p + 2])) {
+        neutralWhiteCount++;
+      }
+      if (data[p] >= 242 && data[p + 1] >= 242 && data[p + 2] >= 242) {
+        pureWhiteCount++;
       }
     }
   }
 
-  return total > 0 && whiteCount / total >= 0.9;
+  if (total === 0) return false;
+  const neutralRatio = neutralWhiteCount / total;
+  const pureRatio = pureWhiteCount / total;
+
+  return (whiteCorners >= 3 && neutralRatio >= 0.65) || pureRatio >= 0.85;
 }
 
 /**
