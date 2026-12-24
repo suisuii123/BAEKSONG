@@ -8,6 +8,7 @@ import { uploadImageToStorage } from '../../services/firebaseStorage';
 import { ProductWatermarkOverlay } from '../ProductWatermarkOverlay';
 import { isPreWatermarkedImageSrc } from '../../data/products';
 import { processImageToWhiteBackground, processUrlToWhiteBackgroundFile } from '../../utils/whiteBackground';
+import { optimizeImageFileForUpload } from '../../utils/imageOptimizer';
 import defaultHero1 from '../../assets/images/hero_vm960l_machining_1787646786697.jpg';
 import defaultHero2 from '../../assets/images/hero_slide_2_exact_product_1787647780186.jpg';
 import defaultHero3 from '../../assets/images/hero_slide_inspection_1787646308926.jpg';
@@ -150,7 +151,8 @@ export const AdminDashboardModal: React.FC = () => {
         setWhiteBgProgress(null);
       }
     } else {
-      showToast('사진 업로드 중...');
+      showToast('사진 최적화 및 업로드 중...');
+      fileToUpload = await optimizeImageFileForUpload(file, { maxDim: 1400, quality: 0.84 });
     }
 
     const reader = new FileReader();
@@ -188,7 +190,7 @@ export const AdminDashboardModal: React.FC = () => {
   ) => {
     if (!fileList || fileList.length === 0) return;
     const files = Array.from(fileList);
-    showToast(`${files.length}장의 사진 업로드 중...`);
+    showToast(`${files.length}장의 사진 최적화 및 업로드 중...`);
 
     const readAsDataUrl = (f: File) =>
       new Promise<string>((resolve) => {
@@ -198,26 +200,30 @@ export const AdminDashboardModal: React.FC = () => {
         reader.readAsDataURL(f);
       });
 
-    const uploaded: string[] = [];
-    for (const file of files) {
-      try {
-        const res = await uploadImageToStorage(file, folder);
-        if (res.isCloudStorage && res.url) {
-          uploaded.push(res.url);
-        } else {
-          const dataUrl = await readAsDataUrl(file);
-          if (dataUrl) uploaded.push(dataUrl);
-        }
-      } catch (err) {
-        console.error('Multi image upload error:', err);
-        const dataUrl = await readAsDataUrl(file);
-        if (dataUrl) uploaded.push(dataUrl);
-      }
-    }
+    const uploaded = (
+      await Promise.all(
+        files.map(async (file) => {
+          try {
+            const optimized = await optimizeImageFileForUpload(file, {
+              maxDim: 1400,
+              quality: 0.82,
+            });
+            const res = await uploadImageToStorage(optimized, folder);
+            if (res.isCloudStorage && res.url) {
+              return res.url;
+            }
+            return await readAsDataUrl(optimized);
+          } catch (err) {
+            console.error('Multi image upload error:', err);
+            return await readAsDataUrl(file);
+          }
+        })
+      )
+    ).filter(Boolean);
 
     if (uploaded.length > 0) {
       callback(uploaded);
-      showToast(`${uploaded.length}장의 제품 사진이 워터마크와 함께 등록되었습니다.`);
+      showToast(`${uploaded.length}장의 제품 사진이 고속 최적화되어 등록되었습니다.`);
     } else {
       showToast('이미지 업로드에 실패했습니다.');
     }

@@ -8,6 +8,12 @@ import {
   getProductImageAlt,
   isPreWatermarkedImageSrc,
 } from '../data/products';
+import optimizedGalleryMapRaw from '../data/optimizedGalleryImages.json';
+
+const OPTIMIZED_GALLERY_MAP = (optimizedGalleryMapRaw || {}) as Record<
+  string,
+  { full: string; thumb: string }
+>;
 import {
   ArrowLeft,
   ChevronLeft,
@@ -31,6 +37,7 @@ interface ProductDetailViewProps {
 
 interface GalleryImageItem {
   src: string;
+  thumbSrc: string;
   fallbackSrc?: string;
   alt: string;
 }
@@ -93,6 +100,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       if (product.imageUrl) seen.add(product.imageUrl);
       items.push({
         src: primarySrc,
+        thumbSrc: primarySrc,
         fallbackSrc: product.imageUrl && product.imageUrl !== primarySrc ? product.imageUrl : undefined,
         alt: baseAlt,
       });
@@ -103,8 +111,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       const trimmed = (rawUrl || '').trim();
       if (!trimmed || seen.has(trimmed)) return;
       seen.add(trimmed);
+      const optimized = OPTIMIZED_GALLERY_MAP[trimmed];
       items.push({
-        src: trimmed,
+        src: optimized?.full || trimmed,
+        thumbSrc: optimized?.thumb || optimized?.full || trimmed,
+        fallbackSrc: optimized ? trimmed : undefined,
         alt: `${baseAlt} - 사진 ${index + 2}`,
       });
     });
@@ -115,6 +126,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const [fallbackIndices, setFallbackIndices] = useState<Record<number, boolean>>({});
   const [brokenIndices, setBrokenIndices] = useState<Record<number, boolean>>({});
+  const [loadedMainIndices, setLoadedMainIndices] = useState<Record<number, boolean>>({});
+  const [loadedThumbIndices, setLoadedThumbIndices] = useState<Record<number, boolean>>({});
   const [pnCopied, setPnCopied] = useState(false);
 
   const thumbStripRef = useRef<HTMLDivElement | null>(null);
@@ -125,12 +138,31 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     setActiveIndex(0);
     setFallbackIndices({});
     setBrokenIndices({});
+    setLoadedMainIndices({});
+    setLoadedThumbIndices({});
     if (thumbStripRef.current) {
       thumbStripRef.current.scrollTo({ left: 0 });
     }
   }, [product.id]);
 
   const safeIndex = activeIndex < galleryImages.length ? activeIndex : 0;
+
+  // Preload adjacent slides so prev/next clicks feel instantaneous
+  useEffect(() => {
+    if (galleryImages.length <= 1 || typeof window === 'undefined') return;
+    const indicesToPreload = [
+      (safeIndex + 1) % galleryImages.length,
+      (safeIndex - 1 + galleryImages.length) % galleryImages.length,
+    ];
+    indicesToPreload.forEach((idx) => {
+      const item = galleryImages[idx];
+      const preloadSrc = fallbackIndices[idx] && item?.fallbackSrc ? item.fallbackSrc : item?.src;
+      if (!preloadSrc) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = preloadSrc;
+    });
+  }, [safeIndex, galleryImages, fallbackIndices]);
 
   // Keep the active thumbnail & bottom scrollbar synced whenever arrow buttons or thumbnails are clicked
   useEffect(() => {
@@ -253,12 +285,25 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           <div className="relative bg-white border border-slate-200 rounded-2xl overflow-hidden aspect-[4/3] flex items-center justify-center p-4 sm:p-8">
             {activeItem && !brokenIndices[safeIndex] ? (
               <>
+                {!loadedMainIndices[safeIndex] && (
+                  <div className="absolute inset-6 rounded-xl bg-slate-100/80 animate-pulse pointer-events-none" />
+                )}
                 <img
                   key={`${product.id}-${safeIndex}-${resolvedActiveSrc}`}
+                  ref={(el) => {
+                    if (el?.complete && el.naturalWidth > 0 && !loadedMainIndices[safeIndex]) {
+                      setLoadedMainIndices((prev) => (prev[safeIndex] ? prev : { ...prev, [safeIndex]: true }));
+                    }
+                  }}
                   src={resolvedActiveSrc}
                   alt={activeItem.alt}
                   title={activeItem.alt}
+                  decoding="async"
+                  fetchPriority="high"
                   referrerPolicy="no-referrer"
+                  onLoad={() => {
+                    setLoadedMainIndices((prev) => ({ ...prev, [safeIndex]: true }));
+                  }}
                   onError={() => {
                     if (activeItem.fallbackSrc && !fallbackIndices[safeIndex]) {
                       setFallbackIndices((prev) => ({ ...prev, [safeIndex]: true }));
@@ -266,9 +311,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       setBrokenIndices((prev) => ({ ...prev, [safeIndex]: true }));
                     }
                   }}
-                  className="w-full h-full object-contain select-none relative z-0 transition-opacity duration-200"
+                  className={`w-full h-full object-contain select-none relative z-0 transition-opacity duration-200 ${
+                    loadedMainIndices[safeIndex] ? 'opacity-100' : 'opacity-0'
+                  }`}
                 />
-                {showActiveWatermark && <ProductWatermarkOverlay size="lg" />}
+                {showActiveWatermark && loadedMainIndices[safeIndex] && (
+                  <ProductWatermarkOverlay size="lg" />
+                )}
               </>
             ) : (
               <div className="flex flex-col items-center justify-center text-slate-400 gap-2">
@@ -322,9 +371,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               {galleryImages.map((imgItem, idx) => {
                 const isActive = idx === safeIndex;
                 const thumbSrc =
-                  fallbackIndices[idx] && imgItem.fallbackSrc ? imgItem.fallbackSrc : imgItem.src;
+                  fallbackIndices[idx] && imgItem.fallbackSrc ? imgItem.fallbackSrc : imgItem.thumbSrc;
                 const showThumbWatermark =
                   !isPreWatermarkedImageSrc(thumbSrc) || !!fallbackIndices[idx];
+                const isThumbLoaded = !!loadedThumbIndices[idx];
 
                 return (
                   <button
@@ -342,18 +392,34 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                         : 'border-slate-200 hover:border-slate-400 opacity-75 hover:opacity-100'
                     }`}
                   >
+                    {!isThumbLoaded && (
+                      <div className="absolute inset-1.5 rounded-lg bg-slate-100 animate-pulse pointer-events-none" />
+                    )}
                     <img
+                      ref={(el) => {
+                        if (el?.complete && el.naturalWidth > 0 && !loadedThumbIndices[idx]) {
+                          setLoadedThumbIndices((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
+                        }
+                      }}
                       src={thumbSrc}
                       alt={imgItem.alt}
+                      decoding="async"
                       referrerPolicy="no-referrer"
+                      onLoad={() => {
+                        setLoadedThumbIndices((prev) => ({ ...prev, [idx]: true }));
+                      }}
                       onError={() => {
                         if (imgItem.fallbackSrc && !fallbackIndices[idx]) {
                           setFallbackIndices((prev) => ({ ...prev, [idx]: true }));
+                        } else {
+                          setLoadedThumbIndices((prev) => ({ ...prev, [idx]: true }));
                         }
                       }}
-                      className="w-full h-full object-contain relative z-0"
+                      className={`w-full h-full object-contain relative z-0 transition-opacity duration-200 ${
+                        isThumbLoaded ? 'opacity-100' : 'opacity-0'
+                      }`}
                     />
-                    {showThumbWatermark && <ProductWatermarkOverlay size="sm" />}
+                    {showThumbWatermark && isThumbLoaded && <ProductWatermarkOverlay size="sm" />}
                   </button>
                 );
               })}

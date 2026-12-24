@@ -176,7 +176,11 @@ export function getProductImageSrc(product: { pn?: string; pl?: string; imageUrl
 }
 
 export function isPreWatermarkedImageSrc(src: string): boolean {
-  return typeof src === 'string' && src.startsWith('/product-images/');
+  return (
+    typeof src === 'string' &&
+    src.startsWith('/product-images/') &&
+    !src.startsWith('/product-images/gallery/')
+  );
 }
 
 export function getProductImageAlt(product: {

@@ -19,9 +19,10 @@ export async function uploadImageToStorage(
       const filename = customFileName || `${folder}_${timestamp}_${randomStr}.jpg`;
       const storageRef = ref(storage, `${folder}/${filename}`);
 
-      // Upload string data URL
+      // Upload string data URL with immutable cache headers for fast repeat loads
       const snapshot = await uploadString(storageRef, imageInput, 'data_url', {
         contentType: 'image/jpeg',
+        cacheControl: 'public, max-age=31536000, immutable',
       });
 
       const downloadUrl = await getDownloadURL(snapshot.ref);
@@ -36,6 +37,7 @@ export async function uploadImageToStorage(
 
       const snapshot = await uploadBytes(storageRef, imageInput, {
         contentType: imageInput.type || 'application/octet-stream',
+        cacheControl: 'public, max-age=31536000, immutable',
       });
 
       const downloadUrl = await getDownloadURL(snapshot.ref);

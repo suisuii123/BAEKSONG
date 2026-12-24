@@ -161,6 +161,145 @@ async function main() {
   fs.writeFileSync(sourcesManifestPath, JSON.stringify(sortedSources, null, 2), 'utf-8');
 
   console.log(`[Image SEO] Watermarked product images ready: ${created} generated, ${skipped} cached/skipped, ${failed} failed (manifest: ${availableSlugs.length} items).`);
+
+  // Optimize oversized (>350KB) additional gallery photos into fast full + thumbnail static copies
+  const GALLERY_DIR = path.join(OUT_DIR, 'gallery');
+  fs.mkdirSync(GALLERY_DIR, { recursive: true });
+  const galleryManifestPath = path.resolve(process.cwd(), 'src', 'data', 'optimizedGalleryImages.json');
+  let galleryMap: Record<string, { full: string; thumb: string }> = {};
+  if (fs.existsSync(galleryManifestPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(galleryManifestPath, 'utf-8'));
+      if (parsed && typeof parsed === 'object') {
+        galleryMap = parsed;
+      }
+    } catch {
+      galleryMap = {};
+    }
+  }
+
+  let gCreated = 0;
+  let gSkipped = 0;
+  let gSmall = 0;
+  let gFailed = 0;
+  const activeExtraUrls = new Set<string>();
+
+  // Merge live Firestore products so gallery optimization covers newly registered products too
+  let gallerySourceProducts: any[] = [...products];
+  try {
+    const fbCfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(fbCfgPath)) {
+      const fbCfg = JSON.parse(fs.readFileSync(fbCfgPath, 'utf-8'));
+      const projectId = fbCfg?.projectId;
+      const dbId = fbCfg?.firestoreDatabaseId;
+      if (projectId && dbId) {
+        const fsUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/cms_content/products`;
+        const fsRes = await fetch(fsUrl);
+        if (fsRes.ok) {
+          const fsDoc = await fsRes.json();
+          const values = fsDoc?.fields?.list?.arrayValue?.values;
+          if (Array.isArray(values)) {
+            const liveProducts = values.map((v: any) => {
+              const f = v?.mapValue?.fields || {};
+              const extrasRaw = f?.additionalImages?.arrayValue?.values;
+              return {
+                id: f?.id?.stringValue || '',
+                pn: f?.pn?.stringValue || '',
+                pl: f?.pl?.stringValue || '',
+                pnEn: f?.pnEn?.stringValue || '',
+                pnCn: f?.pnCn?.stringValue || '',
+                additionalImages: Array.isArray(extrasRaw)
+                  ? extrasRaw.map((x: any) => x?.stringValue || '').filter(Boolean)
+                  : [],
+              };
+            });
+            gallerySourceProducts = [...liveProducts, ...products];
+          }
+        }
+      }
+    }
+  } catch (err: any) {
+    console.warn('[Image SEO] Could not read live Firestore products for gallery optimization:', err?.message || err);
+  }
+
+  for (const item of gallerySourceProducts) {
+    const partNo = (item.pn || item.pl || item.pnEn || item.pnCn || item.id || '').trim();
+    const slug = toProductSlug(partNo) || 'part';
+    const extras: any[] = Array.isArray(item.additionalImages) ? item.additionalImages : [];
+
+    for (let idx = 0; idx < extras.length; idx++) {
+      const extraUrl = typeof extras[idx] === 'string' ? extras[idx].trim() : '';
+      if (!extraUrl || !extraUrl.startsWith('http')) continue;
+      if (activeExtraUrls.has(extraUrl)) continue;
+      activeExtraUrls.add(extraUrl);
+
+      const existing = galleryMap[extraUrl];
+      if (existing && !process.argv.includes('--force')) {
+        const fullDisk = path.resolve(process.cwd(), 'public', existing.full.replace(/^\//, ''));
+        const thumbDisk = path.resolve(process.cwd(), 'public', existing.thumb.replace(/^\//, ''));
+        if (fs.existsSync(fullDisk) && fs.existsSync(thumbDisk)) {
+          gSkipped++;
+          continue;
+        }
+      }
+
+      try {
+        const headRes = await fetch(extraUrl, { method: 'HEAD' });
+        const contentLen = Number(headRes.headers.get('content-length') || 0);
+        if (headRes.ok && contentLen > 0 && contentLen <= 350 * 1024) {
+          gSmall++;
+          continue;
+        }
+
+        const { default: sharp } = await import('sharp');
+        const res = await fetch(extraUrl);
+        if (!res.ok) {
+          gFailed++;
+          continue;
+        }
+        const inputBuf = Buffer.from(await res.arrayBuffer());
+        if (inputBuf.length <= 350 * 1024) {
+          gSmall++;
+          continue;
+        }
+
+        const fileBase = `${slug}-extra-${idx + 1}`;
+        const fullRel = `/product-images/gallery/${fileBase}.jpg`;
+        const thumbRel = `/product-images/gallery/${fileBase}-thumb.jpg`;
+        const fullDisk = path.join(GALLERY_DIR, `${fileBase}.jpg`);
+        const thumbDisk = path.join(GALLERY_DIR, `${fileBase}-thumb.jpg`);
+
+        await sharp(inputBuf)
+          .rotate()
+          .resize({ width: 1400, height: 1400, fit: 'inside', withoutEnlargement: true })
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality: 82, progressive: true, mozjpeg: true })
+          .toFile(fullDisk);
+
+        await sharp(inputBuf)
+          .rotate()
+          .resize({ width: 280, height: 280, fit: 'inside', withoutEnlargement: true })
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality: 76, mozjpeg: true })
+          .toFile(thumbDisk);
+
+        galleryMap[extraUrl] = { full: fullRel, thumb: thumbRel };
+        gCreated++;
+      } catch (err: any) {
+        console.warn(`[Image SEO] Error optimizing gallery image ${slug}#${idx + 1}:`, err?.message || err);
+        gFailed++;
+      }
+    }
+  }
+
+  const prunedGalleryMap: Record<string, { full: string; thumb: string }> = {};
+  for (const key of Object.keys(galleryMap).sort()) {
+    if (activeExtraUrls.has(key)) {
+      prunedGalleryMap[key] = galleryMap[key];
+    }
+  }
+  fs.writeFileSync(galleryManifestPath, JSON.stringify(prunedGalleryMap, null, 2), 'utf-8');
+  console.log(`[Image SEO] Gallery images optimized: ${gCreated} created, ${gSkipped} cached, ${gSmall} already small, ${gFailed} failed (manifest: ${Object.keys(prunedGalleryMap).length} items).`);
 }
 
 main().catch((err) => {
